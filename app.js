@@ -207,20 +207,48 @@ function drawMini(cv,list){
   ctx.setTransform(dpr*w/UW,0,0,dpr*w/UW,0,0);
   paintStrokes(ctx,list);
 }
+/* Canvas resolution. Normally the screen's own pixel density. When pinch zoomed in,
+   the fields in view get more pixels so handwriting stays sharp; fields out of view drop back to save memory. */
+var MAX_PX=6e6;
+function zoomNow(){var vv=window.visualViewport;return vv&&vv.scale>1?vv.scale:1;}
+function inView(r){
+  var vv=window.visualViewport;if(!vv)return true;
+  return r.right>vv.offsetLeft&&r.left<vv.offsetLeft+vv.width&&r.bottom>vv.offsetTop&&r.top<vv.offsetTop+vv.height;
+}
+function sizeCanvas(f){
+  var r=f.box.getBoundingClientRect();
+  if(r.width<2||r.height<2)return;
+  var base=Math.min(window.devicePixelRatio||1,3),want=base,z=zoomNow();
+  if(z>1.05&&inView(r)){
+    want=Math.min(base*z,8);
+    var area=r.width*r.height*want*want;
+    if(area>MAX_PX)want=Math.max(base,Math.sqrt(MAX_PX/(r.width*r.height)));
+  }
+  var w=Math.round(r.width*want),h=Math.round(r.height*want);
+  f.scale=r.width/UW;
+  if(f.cv.width===w&&f.cv.height===h&&f.dpr===want)return;
+  f.dpr=want;f.cv.width=w;f.cv.height=h;
+  redraw(f);
+}
 var ro=null;
 try{
   ro=new ResizeObserver(function(entries){
-    entries.forEach(function(en){
-      var f=en.target._f;if(!f)return;
-      var r=en.target.getBoundingClientRect();
-      if(r.width<2||r.height<2)return;
-      var dpr=Math.min(window.devicePixelRatio||1,3);
-      f.dpr=dpr;f.scale=r.width/UW;
-      f.cv.width=Math.round(r.width*dpr);f.cv.height=Math.round(r.height*dpr);
-      redraw(f);
-    });
+    entries.forEach(function(en){var f=en.target._f;if(f)sizeCanvas(f);});
   });
 }catch(e){ro=null;}
+(function(){
+  var vv=window.visualViewport,t=0;
+  if(!vv)return;
+  function again(){
+    clearTimeout(t);
+    t=setTimeout(function(){
+      if(drawing){again();return;}
+      Object.keys(F).forEach(function(id){sizeCanvas(F[id]);});
+    },220);
+  }
+  vv.addEventListener('resize',again);
+  vv.addEventListener('scroll',again);
+})();
 
 function distSeg(px,py,ax,ay,bx,by){
   var dx=bx-ax,dy=by-ay,l=dx*dx+dy*dy,t=l?((px-ax)*dx+(py-ay)*dy)/l:0;
