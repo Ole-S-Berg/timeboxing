@@ -18,6 +18,7 @@
   --c2:#9aa7ba;
   --c3:#c792ac;
   --c4:#7fb89c;
+  --yellow:#dcc47a;
   --on-cat:#0f1722;
   --display:'Caveat','Bradley Hand','Segoe Print',cursive;
   --font:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
@@ -131,3 +132,24 @@ html{overscroll-behavior-y:none}
 .backup{margin-top:40px;padding-top:18px;border-top:1px solid var(--line)}
 .backup h2{font:600 26px/1 var(--display);margin:0 0 6px}
 .backup .meta{margin:0}
+
+/* colour and size pickers */
+.tgroup{display:inline-flex;align-items:center;gap:2px}
+.swb,.szb{display:inline-flex;align-items:center;justify-content:center;width:36px;height:44px;padding:0;border:1px solid transparent;border-radius:4px;background:none;cursor:pointer}
+.swb span{width:18px;height:18px;border-radius:2px}
+.szb span{display:block;width:20px;border-radius:1px;background:var(--text)}
+.swb[aria-pressed="true"],.szb[aria-pressed="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,transparent)}
+/* with the Tekst tool the pencil reaches the text field directly, so iPadOS can turn handwriting into text there */
+body.tool-text .ink{pointer-events:none}
+
+.actions .grow{flex:1}
+.btn.danger{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 55%,var(--line))}
+.btn.danger:hover{border-color:var(--warn)}
+#dayMsg{margin:8px 0 0}
+#dayMsg:empty{display:none}
+
+.dlg{max-width:440px;width:calc(100% - 32px);padding:22px 22px 18px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:4px}
+.dlg::backdrop{background:rgba(5,9,14,.7)}
+.dlg h2{font:600 28px/1 var(--display);margin:0 0 12px}
+.dlg p{margin:0 0 6px;color:var(--muted);font-size:15px}
+.dlg .actions{justify-content:flex-end;margin-top:18px}

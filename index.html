@@ -73,20 +73,33 @@
     <div class="actions">
       <button class="btn small" id="jMore" type="button">Mer plass</button>
       <button class="btn small" id="switchDay" type="button"></button>
+      <span class="grow"></span>
+      <button class="btn small" id="pdfBtn" type="button">Lagre dagen som PDF</button>
+      <button class="btn small danger" id="delBtn" type="button">Slett dagen</button>
     </div>
+    <p class="status" id="dayMsg" role="status"></p>
   </section>
 
   <footer class="backup" aria-labelledby="h-backup">
     <h2 id="h-backup">Sikkerhetskopi</h2>
-    <p class="meta">Alt lagres bare på denne enheten. Eksporter jevnlig og legg fila i Filer eller iCloud Drive.</p>
+    <p class="meta">Alt lagres bare på denne enheten. Sikkerhetskopien er en datafil som gjenoppretter eller flytter alle dagene, den er ikke laget for å leses. Vil du ha et bilde av en dag, bruk «Lagre dagen som PDF». Lagre sikkerhetskopien i Filer eller iCloud Drive innimellom.</p>
     <div class="actions">
-      <button class="btn small" id="exportBtn" type="button">Eksporter alt</button>
-      <button class="btn small" id="importBtn" type="button">Importer</button>
+      <button class="btn small" id="exportBtn" type="button">Lagre sikkerhetskopi</button>
+      <button class="btn small" id="importBtn" type="button">Gjenopprett fra sikkerhetskopi</button>
       <input type="file" id="importFile" accept="application/json,.json" hidden>
       <span class="status" id="backupMsg" role="status"></span>
     </div>
   </footer>
 </div>
+
+<dialog class="dlg" id="delDlg" aria-labelledby="delTitle" aria-describedby="delText">
+  <h2 id="delTitle">Slette denne dagen?</h2>
+  <p id="delText"></p>
+  <div class="actions">
+    <button class="btn" id="delCancel" type="button" autofocus>Avbryt</button>
+    <button class="btn danger" id="delOk" type="button"></button>
+  </div>
+</dialog>
 <script src="app.js"></script>
 </body>
 </html>
