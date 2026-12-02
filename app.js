@@ -11,10 +11,10 @@ var F={};                    /* writing fields of the day on screen, by id */
 var prevInk=[null,null,null];
 var tool={k:'pen',c:0,cat:0,s:1}; /* k: pen, mark, erase, text. c: ink colour. cat: category the pen gives a half hour slot. s: size */
 var PEN_W=[1.4,2.2,3.4],MARK_W=[10,16,24];
-var prefs={penC:0,markC:6,s:1};
-try{var pv=JSON.parse(localStorage.getItem('tb:tool'));if(pv&&typeof pv==='object'){prefs.penC=clampInt(pv.penC,0,6);prefs.markC=clampInt(pv.markC,0,6);prefs.s=clampInt(pv.s,0,2);}}catch(e){}
+var prefs={penC:0,markC:6,s:1,tt:false}; /* tt: handwriting becomes text (iPadOS Scribble) */
+try{var pv=JSON.parse(localStorage.getItem('tb:tool'));if(pv&&typeof pv==='object'){prefs.penC=clampInt(pv.penC,0,7);prefs.markC=clampInt(pv.markC,0,7);prefs.s=clampInt(pv.s,0,2);prefs.tt=pv.tt===true;}}catch(e){}
 var undoStack=[];
-var COL=['#e6ebf2','#6f9fdc','#9aa7ba','#c792ac','#7fb89c','#e49b7f','#dcc47a'];
+var COL=['#e6ebf2','#6f9fdc','#9aa7ba','#c792ac','#7fb89c','#e49b7f','#dcc47a','#ef4b4b'];
 
 function $(s){return document.querySelector(s);}
 function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
@@ -30,7 +30,7 @@ function fmtH(mins){return (mins/60).toLocaleString('nb-NO',{maximumFractionDigi
 
 try{
   var cs=getComputedStyle(document.documentElement);
-  ['--text','--c1','--c2','--c3','--c4','--warn','--yellow'].forEach(function(n,i){var v=cs.getPropertyValue(n).trim();if(v)COL[i]=v;});
+  ['--text','--c1','--c2','--c3','--c4','--warn','--yellow','--red'].forEach(function(n,i){var v=cs.getPropertyValue(n).trim();if(v)COL[i]=v;});
 }catch(e){}
 
 /* local storage: IndexedDB, with localStorage as fallback */
@@ -236,6 +236,11 @@ function hitStroke(s,x,y,r){
 }
 
 /* fields */
+function lockText(t,lock){
+  t.disabled=lock;t.readOnly=lock;
+  try{t.inert=lock;}catch(e){}
+  if(lock)t.setAttribute('tabindex','-1');else t.removeAttribute('tabindex');
+}
 function makeField(id,H,textEl){
   var box=el('div','fld');
   var cv=el('canvas','ink');
@@ -243,8 +248,8 @@ function makeField(id,H,textEl){
   var f={id:id,box:box,txt:textEl,cv:cv,ctx:null,H:H,strokes:[],u:0,scale:0,dpr:1,pw:2};
   try{f.ctx=cv.getContext('2d');}catch(e){}
   box._f=f;F[id]=f;
-  textEl.readOnly=true;
-  textEl.addEventListener('blur',function(){if(tool.k!=='text')textEl.readOnly=true;});
+  lockText(textEl,true);
+  textEl.addEventListener('blur',function(){if(!prefs.tt)lockText(textEl,true);});
   setH(f,H);
   attachInk(f);
   if(ro)ro.observe(box);
@@ -258,20 +263,41 @@ function attachInk(f){
     var s=r.width/UW||1;
     return {x:(e.clientX-r.left)/s,y:(e.clientY-r.top)/s};
   }
-  function focusText(){try{f.txt.readOnly=false;f.txt.focus();}catch(e){}}
-  function stylusGuard(e){
-    if(tool.k==='text')return;
-    var t=(e.touches&&e.touches[0])||(e.changedTouches&&e.changedTouches[0]);
-    if(t&&t.touchType==='stylus'&&e.cancelable)e.preventDefault();
+  function focusText(){
+    try{
+      lockText(f.txt,false);
+      f.txt.focus({preventScroll:true});
+      var n=f.txt.value.length;f.txt.setSelectionRange(n,n);
+    }catch(e){}
   }
-  cv.addEventListener('touchstart',stylusGuard,{passive:false});
-  cv.addEventListener('touchmove',stylusGuard,{passive:false});
+  var tap=null;
+  function first(e){return (e.touches&&e.touches[0])||(e.changedTouches&&e.changedTouches[0]);}
+  cv.addEventListener('touchstart',function(e){
+    var t=first(e);if(!t)return;
+    if(t.touchType==='stylus'){if(e.cancelable)e.preventDefault();tap=null;return;}
+    tap=(e.touches.length===1)?{x:t.clientX,y:t.clientY,t:Date.now()}:null;
+  },{passive:false});
+  cv.addEventListener('touchmove',function(e){
+    var t=first(e);if(!t)return;
+    if(t.touchType==='stylus'){if(e.cancelable)e.preventDefault();return;}
+    if(tap&&(Math.abs(t.clientX-tap.x)>10||Math.abs(t.clientY-tap.y)>10))tap=null;
+  },{passive:false});
+  /* the keyboard only opens when focus happens inside the touch itself, so it is done on touchend */
+  cv.addEventListener('touchend',function(e){
+    var t=first(e);if(!t||t.touchType==='stylus'||!tap)return;
+    var ok=Date.now()-tap.t<600;tap=null;
+    if(!ok)return;
+    if(e.cancelable)e.preventDefault();
+    focusText();
+  },{passive:false});
   cv.addEventListener('pointerdown',function(e){
     lastType=e.pointerType;moved=false;
     if(e.pointerType==='touch')return;
     if(e.pointerType==='mouse'&&e.button!==0)return;
-    if(tool.k==='text')return;
     e.preventDefault();
+    /* the pen takes over: close any field a finger opened, so nothing is typed or converted while drawing */
+    var ae=document.activeElement;
+    if(ae&&ae.classList&&ae.classList.contains('ftxt')){try{ae.blur();}catch(x){}if(!prefs.tt)lockText(ae,true);}
     try{cv.setPointerCapture(e.pointerId);}catch(x){}
     var p=pos(e);
     drawing=true;
@@ -301,11 +327,7 @@ function attachInk(f){
     }
   });
   function finish(e){
-    if(e.pointerType==='touch'){
-      if(!moved&&e.type==='pointerup')focusText();
-      return;
-    }
-    if(tool.k==='text'){if(e.type==='pointerup')focusText();return;}
+    if(e.pointerType==='touch')return;
     if(!drawing)return;
     drawing=false;
     if(erased){
@@ -328,9 +350,8 @@ function attachInk(f){
   }
   cv.addEventListener('pointerup',finish);
   cv.addEventListener('pointercancel',finish);
-  cv.addEventListener('click',function(){
-    if(tool.k==='text'||lastType==='touch')focusText();
-  });
+  /* a mouse can still type: double click opens the field */
+  cv.addEventListener('dblclick',function(){if(lastType==='mouse')focusText();});
 }
 function eraseAt(f,p,list){
   var r=12/(f.scale||1),hit=false;
@@ -446,67 +467,87 @@ jTxt.addEventListener('input',function(){metaC[cur].j=jTxt.value;touchMeta(cur);
 $('#bMore').addEventListener('click',function(){var m=metaC[cur];m.x.b=Math.min(12,m.x.b+1);setH(dumpF,H_DUMP+STEP_DUMP*m.x.b);touchMeta(cur);});
 $('#jMore').addEventListener('click',function(){var m=metaC[cur];m.x.j=Math.min(12,m.x.j+1);setH(jF,H_JOURNAL+STEP_JOURNAL*m.x.j);touchMeta(cur);});
 
-/* toolbar */
-var toolBtns=[],swBtns=[],szBtns=[],penSw=null;
-var SWATCH=[{c:0,n:'Hvit'},{c:1,n:'Blå'},{c:3,n:'Rosa'},{c:4,n:'Grønn'},{c:5,n:'Oransje'},{c:6,n:'Gul'}];
+/* toolbar: one line. Icons for the tools, round colour dots, round size dots, the four categories, and the switch for handwriting to text. */
+var ICON={
+  pen:'<path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/>',
+  mark:'<path d="M9 13l7-7 3 3-7 7z"/><path d="M9 13l-2 3 2 2 3-2"/><path d="M4 21h8"/>',
+  erase:'<path d="M8 19h11"/><path d="M5 14l8-8 5 5-7 7H9z"/><path d="M9 10l5 5"/>',
+  undo:'<path d="M9 6L4 11l5 5"/><path d="M4 11h10a5 5 0 010 10h-3"/>'
+};
+function svg(name){return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+ICON[name]+'</svg>';}
+var toolBtns=[],swBtns=[],szBtns=[],ttBtn=null;
+var SWATCH=[{c:0,n:'Hvit'},{c:7,n:'Rød'},{c:5,n:'Oransje'},{c:6,n:'Gul'},{c:4,n:'Grønn'},{c:1,n:'Blå'},{c:3,n:'Rosa'}];
 var SIZE_N=['Tynn','Middels','Tykk'];
 (function(){
   var bar=$('#tools');
-  function add(label,match,pick,sw){
-    var b=el('button','tool');b.type='button';
-    var swEl=null;
-    if(sw){swEl=el('span','sw');swEl.style.setProperty('--cc',sw);b.appendChild(swEl);}
-    b.appendChild(el('span','',label));
+  function div(){bar.appendChild(el('span','tdiv'));}
+  function iconBtn(name,label,match,pick){
+    var b=el('button','ti draw');b.type='button';b.innerHTML=svg(name);
+    b.setAttribute('aria-label',label);b.title=label;
     b.addEventListener('click',function(){setTool(pick());});
     bar.appendChild(b);toolBtns.push({b:b,match:match});
-    return swEl;
   }
-  function group(cls,label){var g=el('div','tgroup'+(cls?' '+cls:''));g.setAttribute('role','group');g.setAttribute('aria-label',label);bar.appendChild(g);return g;}
-  penSw=add('Penn',function(){return tool.k==='pen'&&tool.cat===0;},function(){return {k:'pen',cat:0,c:prefs.penC};},'var(--text)');
-  add('Markør',function(){return tool.k==='mark';},function(){return {k:'mark',cat:0,c:prefs.markC};},null);
-  var gc=group('','Farge');
+  iconBtn('pen','Penn',function(){return tool.k==='pen'&&tool.cat===0;},function(){return {k:'pen',cat:0,c:prefs.penC};});
+  iconBtn('mark','Markør',function(){return tool.k==='mark';},function(){return {k:'mark',cat:0,c:prefs.markC};});
+  iconBtn('erase','Visk',function(){return tool.k==='erase';},function(){return {k:'erase',cat:0,c:tool.c};});
+  var u=el('button','ti');u.type='button';u.innerHTML=svg('undo');u.setAttribute('aria-label','Angre');u.title='Angre';
+  u.addEventListener('click',undo);bar.appendChild(u);
+  div();
   SWATCH.forEach(function(sw){
-    var b=el('button','swb');b.type='button';b.title=sw.n;b.setAttribute('aria-label','Farge '+sw.n.toLowerCase());
+    var b=el('button','dotb draw');b.type='button';b.title=sw.n;b.setAttribute('aria-label','Farge '+sw.n.toLowerCase());
     var d=el('span');d.style.background=COL[sw.c];b.appendChild(d);
     b.addEventListener('click',function(){
       if(tool.k==='mark'){prefs.markC=sw.c;setTool({k:'mark',cat:0,c:sw.c});}
       else{prefs.penC=sw.c;setTool({k:'pen',cat:0,c:sw.c});}
     });
-    gc.appendChild(b);swBtns.push({b:b,c:sw.c});
+    bar.appendChild(b);swBtns.push({b:b,c:sw.c});
   });
-  bar.appendChild(el('span','sep'));
-  [1,2,3,4].forEach(function(i){
-    add(CATS[i].n,function(){return tool.k==='pen'&&tool.cat===i;},function(){return {k:'pen',cat:i,c:i};},'var(--c'+i+')');
-  });
-  bar.appendChild(el('span','sep'));
-  var gs=group('','Strekbredde');
+  div();
   SIZE_N.forEach(function(n,i){
-    var b=el('button','szb');b.type='button';b.title=n;b.setAttribute('aria-label','Strekbredde '+n.toLowerCase());
-    var l=el('span');l.style.height=[2,4,7][i]+'px';b.appendChild(l);
-    b.addEventListener('click',function(){prefs.s=i;setTool({});});
-    gs.appendChild(b);szBtns.push(b);
+    var b=el('button','dotb size draw');b.type='button';b.title=n;b.setAttribute('aria-label','Strek '+n.toLowerCase());
+    var d=el('span');d.style.width=d.style.height=[5,9,14][i]+'px';b.appendChild(d);
+    b.addEventListener('click',function(){prefs.s=i;if(tool.k==='erase')tool.k='pen';setTool({});});
+    bar.appendChild(b);szBtns.push(b);
   });
-  bar.appendChild(el('span','sep'));
-  add('Visk',function(){return tool.k==='erase';},function(){return {k:'erase',cat:0,c:tool.c};},null);
-  add('Tekst',function(){return tool.k==='text';},function(){return {k:'text',cat:0,c:tool.c};},null);
+  div();
+  [1,2,3,4].forEach(function(i){
+    var b=el('button','cat draw');b.type='button';b.style.setProperty('--cc','var(--c'+i+')');
+    b.appendChild(el('span','sw'));b.appendChild(el('span','',CATS[i].n));
+    b.setAttribute('aria-label','Penn for '+CATS[i].n.toLowerCase()+', farger halvtimen');
+    b.addEventListener('click',function(){setTool({k:'pen',cat:i,c:i});});
+    bar.appendChild(b);toolBtns.push({b:b,match:function(){return tool.k==='pen'&&tool.cat===i;}});
+  });
   bar.appendChild(el('span','grow'));
-  var u=el('button','tool','Angre');u.type='button';u.addEventListener('click',undo);bar.appendChild(u);
+  ttBtn=el('button','switch');ttBtn.type='button';
+  ttBtn.innerHTML='<span class="track"><span class="knob"></span></span><span>Til tekst</span>';
+  ttBtn.title='Håndskrift blir gjort om til tekst';
+  ttBtn.setAttribute('aria-label','Gjør håndskrift om til tekst');
+  ttBtn.addEventListener('click',function(){setTextMode(!prefs.tt);});
+  bar.appendChild(ttBtn);
 })();
+function savePrefs(){try{localStorage.setItem('tb:tool',JSON.stringify(prefs));}catch(e){}}
 function setTool(t){
   tool=Object.assign({},tool,t,{s:prefs.s});
-  try{localStorage.setItem('tb:tool',JSON.stringify(prefs));}catch(e){}
-  toolBtns.forEach(function(x){x.b.setAttribute('aria-pressed',x.match()?'true':'false');});
-  var colourOn=(tool.k==='pen'&&tool.cat===0)||tool.k==='mark';
+  if(prefs.tt&&t&&t.k){prefs.tt=false;applyTextMode();}
+  savePrefs();
+  toolBtns.forEach(function(x){x.b.setAttribute('aria-pressed',!prefs.tt&&x.match()?'true':'false');});
+  var colourOn=!prefs.tt&&((tool.k==='pen'&&tool.cat===0)||tool.k==='mark');
   swBtns.forEach(function(x){x.b.setAttribute('aria-pressed',colourOn&&tool.c===x.c?'true':'false');});
-  szBtns.forEach(function(b,i){b.setAttribute('aria-pressed',i===prefs.s?'true':'false');});
-  if(penSw)penSw.style.setProperty('--cc',COL[prefs.penC]);
-  var textMode=tool.k==='text';
-  document.body.classList.toggle('tool-text',textMode);
+  szBtns.forEach(function(b,i){b.setAttribute('aria-pressed',!prefs.tt&&tool.k!=='erase'&&i===prefs.s?'true':'false');});
+}
+/* "Til tekst" on: the pencil writes into the fields and iPadOS turns it into typed text, nothing is drawn.
+   Off: the pencil draws and only a finger tap opens a field for typing. */
+function applyTextMode(){
+  var on=prefs.tt;
+  document.body.classList.toggle('tool-text',on);
+  ttBtn.setAttribute('aria-pressed',on?'true':'false');
   Object.keys(F).forEach(function(id){
     var t2=F[id].txt;
-    t2.readOnly=!textMode&&document.activeElement!==t2;
+    lockText(t2,!on&&document.activeElement!==t2);
   });
 }
+function setTextMode(on){prefs.tt=on;applyTextMode();setTool({});}
+applyTextMode();
 setTool({k:'pen',cat:0,c:prefs.penC});
 
 /* category helpers */
@@ -996,6 +1037,11 @@ $('#pdfBtn').addEventListener('click',async function(){
 /* ask the browser to keep the data, and work offline */
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();}catch(e){}
 if('serviceWorker' in navigator&&location.protocol!=='file:'){
+  var hadSw=!!navigator.serviceWorker.controller,reloaded=false;
+  navigator.serviceWorker.addEventListener('controllerchange',function(){
+    if(!hadSw||reloaded||drawing)return;
+    reloaded=true;location.reload();
+  });
   window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){});});
 }
 

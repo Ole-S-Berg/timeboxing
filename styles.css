@@ -19,6 +19,7 @@
   --c3:#c792ac;
   --c4:#7fb89c;
   --yellow:#dcc47a;
+  --red:#ef4b4b;
   --on-cat:#0f1722;
   --display:'Caveat','Bradley Hand','Segoe Print',cursive;
   --font:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
@@ -43,12 +44,6 @@ h1{font:600 44px/1 var(--display);margin:0;letter-spacing:.01em}
 .btn.small{min-height:36px;padding:0 12px}
 .btn[disabled]{opacity:.4;cursor:default}
 
-.tools{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--bg);padding:8px 0 10px;margin-bottom:18px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
-.tool{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:4px;background:none;font-size:14px;cursor:pointer}
-.tool .sw{width:12px;height:12px;border-radius:2px;background:var(--cc,var(--text))}
-.tool[aria-pressed="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,transparent)}
-.tools .sep{width:1px;align-self:stretch;background:var(--line);margin:4px 4px}
-.tools .grow{flex:1}
 
 .board{display:grid;gap:28px;grid-template-columns:minmax(0,1fr)}
 .left{display:flex;flex-direction:column;gap:28px;min-width:0}
@@ -121,7 +116,6 @@ body.tool-text .ink{cursor:text}
   .sched-head span:nth-child(n+2){padding-left:8px}
   h1{font-size:38px}
   .dl{min-width:0}
-  .tool{padding:0 10px}
 }
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto !important;transition:none !important}}
 
@@ -133,13 +127,6 @@ html{overscroll-behavior-y:none}
 .backup h2{font:600 26px/1 var(--display);margin:0 0 6px}
 .backup .meta{margin:0}
 
-/* colour and size pickers */
-.tgroup{display:inline-flex;align-items:center;gap:2px}
-.swb,.szb{display:inline-flex;align-items:center;justify-content:center;width:36px;height:44px;padding:0;border:1px solid transparent;border-radius:4px;background:none;cursor:pointer}
-.swb span{width:18px;height:18px;border-radius:2px}
-.szb span{display:block;width:20px;border-radius:1px;background:var(--text)}
-.swb[aria-pressed="true"],.szb[aria-pressed="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,transparent)}
-/* with the Tekst tool the pencil reaches the text field directly, so iPadOS can turn handwriting into text there */
 body.tool-text .ink{pointer-events:none}
 
 .actions .grow{flex:1}
@@ -153,3 +140,42 @@ body.tool-text .ink{pointer-events:none}
 .dlg h2{font:600 28px/1 var(--display);margin:0 0 12px}
 .dlg p{margin:0 0 6px;color:var(--muted);font-size:15px}
 .dlg .actions{justify-content:flex-end;margin-top:18px}
+
+/* toolbar: one quiet line, no boxes */
+.tools{position:sticky;top:0;z-index:20;display:flex;flex-wrap:nowrap;align-items:center;gap:2px;background:var(--bg);padding:6px 0;margin-bottom:18px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.tools::-webkit-scrollbar{display:none}
+.tools button{flex:none;border:0;background:none;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.tools .grow{flex:1;min-width:8px}
+.tdiv{flex:none;width:1px;height:22px;background:var(--line);margin:0 8px}
+.ti{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;color:var(--muted);transition:background .12s,color .12s}
+.ti:hover{color:var(--text)}
+.ti[aria-pressed="true"]{color:var(--text);background:color-mix(in srgb,var(--accent) 20%,transparent)}
+.dotb{width:30px;height:40px;display:grid;place-items:center}
+.dotb span{display:block;width:20px;height:20px;border-radius:50%;transition:box-shadow .12s}
+.dotb[aria-pressed="true"] span{box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px var(--text)}
+.dotb.size span{background:var(--muted)}
+.dotb.size[aria-pressed="true"] span{background:var(--text)}
+.tools .cat{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 10px;border-radius:17px;color:var(--muted);font-size:14px;transition:background .12s,color .12s}
+.cat .sw{width:10px;height:10px;border-radius:50%;background:var(--cc)}
+.cat[aria-pressed="true"]{color:var(--text);background:color-mix(in srgb,var(--cc) 22%,transparent)}
+.tools .switch{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 2px 0 6px;color:var(--muted);font-size:14px;white-space:nowrap}
+.switch .track{position:relative;width:34px;height:20px;border-radius:10px;background:var(--line);transition:background .15s}
+.switch .knob{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--muted);transition:transform .15s,background .15s}
+.switch[aria-pressed="true"]{color:var(--text)}
+.switch[aria-pressed="true"] .track{background:var(--accent)}
+.switch[aria-pressed="true"] .knob{transform:translateX(14px);background:var(--bg)}
+body.tool-text .tools .draw{opacity:.4}
+/* locked fields keep their normal look */
+.ftxt:disabled{opacity:1;color:var(--text);-webkit-text-fill-color:var(--text)}
+.ftxt:disabled::placeholder{color:var(--faint);-webkit-text-fill-color:var(--faint)}
+.pri.done .ftxt:disabled{color:var(--muted);-webkit-text-fill-color:var(--muted)}
+/* iPad portrait: everything still on one line */
+@media (max-width:960px){
+  .tools{gap:0}
+  .ti{width:34px}
+  .dotb{width:26px}
+  .dotb span{width:18px;height:18px}
+  .tdiv{margin:0 3px}
+  .tools .switch{gap:6px;padding-left:4px}
+  .tools .cat{padding:0 7px;gap:5px}
+}
