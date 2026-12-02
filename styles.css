@@ -47,11 +47,9 @@ h1{font:600 44px/1 var(--display);margin:0;letter-spacing:.01em}
 
 .board{display:grid;gap:28px;grid-template-columns:minmax(0,1fr)}
 .left{display:flex;flex-direction:column;gap:28px;min-width:0}
-/* side by side only when the iPad lies on its side; standing up, everything is stacked */
-@media (min-width:900px) and (orientation:landscape){
-  .board{grid-template-columns:minmax(300px,340px) minmax(0,1fr);column-gap:28px;align-items:start}
-  .board>.card{border-left:1px solid var(--line);padding-left:28px}
-}
+/* side by side only when the iPad lies on its side (class "wide", set in app.js from how it is held); standing up, everything is stacked */
+html.wide .board{grid-template-columns:minmax(280px,340px) minmax(0,1fr);column-gap:28px;align-items:start}
+html.wide .board>.card{border-left:1px solid var(--line);padding-left:28px}
 .card{min-width:0}
 .card h2{font:600 26px/1 var(--display);margin:0 0 6px;padding-bottom:6px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:baseline;gap:12px}
 .meta{font:400 13px var(--font);color:var(--muted)}
@@ -174,8 +172,8 @@ body.tool-text .tools .draw{opacity:.4}
 @media (max-width:960px){
   .tools{gap:0}
   .ti{width:34px}
-  .dotb{width:26px}
-  .dotb span{width:18px;height:18px}
+  .dotb{width:23px}
+  .dotb span{width:17px;height:17px}
   .tdiv{margin:0 3px}
   .tools .switch{gap:6px;padding-left:4px}
   .tools .cat{padding:0 7px;gap:5px}
@@ -186,3 +184,10 @@ body.tool-text .tools .draw{opacity:.4}
 body.erasing .tools .colours{display:none}
 body.erasing .tools .eopts{display:inline-flex}
 .tgroup{display:inline-flex;align-items:center;flex:none}
+/* lasso shows Merk alt and Slett where sizes and categories are */
+.tools .lopts{display:none}
+body.lassoing .tools .lopts{display:inline-flex}
+body.lassoing .tools .sizes,body.lassoing .tools .cats,body.lassoing .tools .tdiv.nolasso{display:none}
+.tools .cat:disabled{opacity:.4;cursor:default}
+.selmsg{font-size:13px;color:var(--muted);padding:0 6px;white-space:nowrap}
+body.lassoing .ink{cursor:default}

@@ -181,7 +181,106 @@ function redraw(f,extra){
   ctx.setTransform(1,0,0,1,0,0);
   ctx.clearRect(0,0,f.cv.width,f.cv.height);
   ctx.setTransform(f.dpr*f.scale,0,0,f.dpr*f.scale,0,0);
-  paintStrokes(ctx,extra?f.strokes.concat([extra]):f.strokes);
+  if(sel&&sel.f===f){
+    var picked=f.strokes.filter(isSel),rest=f.strokes.filter(function(s){return !isSel(s);});
+    paintStrokes(ctx,extra?rest.concat([extra]):rest);
+    ctx.save();ctx.translate(sel.dx,sel.dy);
+    /* soft halo in the accent colour under the selected ink */
+    ctx.globalAlpha=.35;ctx.strokeStyle=ACCENT;ctx.fillStyle=ACCENT;ctx.lineCap='round';ctx.lineJoin='round';
+    picked.forEach(function(s){ctx.lineWidth=s.w+7/f.scale;strokePath(ctx,s.a);});
+    ctx.globalAlpha=1;
+    paintStrokes(ctx,picked);
+    ctx.restore();
+    var b=selBox();
+    ctx.save();ctx.setLineDash([6/f.scale,5/f.scale]);ctx.lineWidth=1/f.scale;ctx.strokeStyle=ACCENT;
+    ctx.strokeRect(b.x0+sel.dx,b.y0+sel.dy,b.x1-b.x0,b.y1-b.y0);ctx.restore();
+  }else{
+    paintStrokes(ctx,extra?f.strokes.concat([extra]):f.strokes);
+  }
+  if(f.lasso&&f.lasso.length>=4){
+    var L=f.lasso;
+    ctx.save();ctx.setLineDash([5/f.scale,5/f.scale]);ctx.lineWidth=1.5/f.scale;ctx.strokeStyle=ACCENT;
+    ctx.beginPath();ctx.moveTo(L[0],L[1]);for(var i=2;i<L.length;i+=2)ctx.lineTo(L[i],L[i+1]);ctx.closePath();ctx.stroke();ctx.restore();
+  }
+}
+function liveRedraw(f){
+  if(f.raf2)return;
+  f.raf2=requestAnimationFrame(function(){f.raf2=0;redraw(f);});
+}
+
+/* --- selection (lasso) --- */
+var sel=null,lastF=null,ACCENT='#8fb4e8';
+try{var av=getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();if(av)ACCENT=av;}catch(e){}
+function isSel(s){return !!(sel&&sel.list.indexOf(s)>=0);}
+function selBox(){
+  var x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  sel.list.forEach(function(s){
+    var h=s.w/2;
+    for(var i=0;i<s.a.length;i+=2){x0=Math.min(x0,s.a[i]-h);y0=Math.min(y0,s.a[i+1]-h);x1=Math.max(x1,s.a[i]+h);y1=Math.max(y1,s.a[i+1]+h);}
+  });
+  var pd=6/(sel.f.scale||1);
+  return {x0:x0-pd,y0:y0-pd,x1:x1+pd,y1:y1+pd};
+}
+function inBox(b,p,slack){return p.x>=b.x0-slack&&p.x<=b.x1+slack&&p.y>=b.y0-slack&&p.y<=b.y1+slack;}
+function inPoly(L,x,y){
+  var inside=false;
+  for(var i=0,j=L.length-2;i<L.length;j=i,i+=2){
+    var xi=L[i],yi=L[i+1],xj=L[j],yj=L[j+1];
+    if(((yi>y)!==(yj>y))&&(x<(xj-xi)*(y-yi)/(yj-yi)+xi))inside=!inside;
+  }
+  return inside;
+}
+/* a stroke is picked when at least half of its points lie inside the lasso */
+function selectByLasso(f,L){
+  if(L.length<6){redraw(f);paintSelUI();return;}
+  var list=f.strokes.filter(function(s){
+    var n=0,t=0;
+    for(var i=0;i<s.a.length;i+=2){t++;if(inPoly(L,s.a[i],s.a[i+1]))n++;}
+    return t&&n/t>=.5;
+  });
+  sel=list.length?{f:f,list:list,dx:0,dy:0}:null;
+  redraw(f);paintSelUI();
+}
+function clearSel(){
+  if(!sel)return;
+  var f=sel.f;sel=null;redraw(f);paintSelUI();
+}
+/* "Merk alt": all handwriting in the field you worked in last (Brain dump if none yet) */
+function selectAll(){
+  var f=(sel&&sel.f)||lastF||F.b;
+  clearSel();
+  if(!f.strokes.length){selMsg('Ingen håndskrift i feltet.');return;}
+  sel={f:f,list:f.strokes.slice(),dx:0,dy:0};
+  redraw(f);paintSelUI();
+}
+function snapUndo(f){undoStack.push({t:'snap',f:f.id,strokes:f.strokes.slice()});}
+function replaceSel(fn){
+  var f=sel.f;snapUndo(f);
+  var next=[];
+  f.strokes=f.strokes.map(function(s){if(!isSel(s))return s;var n=fn(s);next.push(n);return n;});
+  sel.list=next;sel.dx=sel.dy=0;
+  redraw(f);commitInk(f);derived();
+}
+function moveSel(dx,dy){
+  replaceSel(function(s){
+    var a=s.a.slice();for(var i=0;i<a.length;i+=2){a[i]+=dx;a[i+1]+=dy;}
+    var o={c:s.c,w:s.w,a:a};if(s.m)o.m=1;return o;
+  });
+}
+function recolourSel(c){
+  replaceSel(function(s){var o={c:c,w:s.w,a:s.a.slice()};if(s.m)o.m=1;return o;});
+}
+function deleteSel(){
+  if(!sel)return;
+  var f=sel.f;snapUndo(f);
+  f.strokes=f.strokes.filter(function(s){return !isSel(s);});
+  sel=null;redraw(f);commitInk(f);derived();paintSelUI();
+}
+function selMsg(t){var m=$('#selMsg');if(!m)return;m.textContent=t;clearTimeout(selMsg.t);selMsg.t=setTimeout(function(){m.textContent='';},2500);}
+function paintSelUI(){
+  var d=$('#selDel');if(d)d.disabled=!sel;
+  var n=$('#selMsg');if(n&&sel)n.textContent=sel.list.length+(sel.list.length===1?' strek':' streker');
+  else if(n&&!selMsg.t)n.textContent='';
 }
 /* the highlighter is see-through, so it is repainted whole once per frame instead of segment by segment */
 function liveMark(f,st){
@@ -286,7 +385,7 @@ function makeField(id,H,textEl){
 }
 function setH(f,H){f.H=H;f.box.style.aspectRatio=UW+' / '+H;}
 function attachInk(f){
-  var cv=f.cv,st=null,erased=null,lastType='',moved=false;
+  var cv=f.cv,st=null,erased=null,lz=null,mv=null,lastType='',moved=false;
   function pos(e){
     var r=cv.getBoundingClientRect();
     var s=r.width/UW||1;
@@ -351,7 +450,17 @@ function attachInk(f){
     if(ae&&ae.classList&&ae.classList.contains('ftxt')){try{ae.blur();}catch(x){}if(!prefs.tt)lockText(ae,true);}
     try{cv.setPointerCapture(e.pointerId);}catch(x){}
     var p=pos(e);
-    drawing=true;
+    drawing=true;lastF=f;
+    if(tool.k==='lasso'){
+      /* inside the current selection: move it. Anywhere else: draw a new lasso. */
+      if(sel&&sel.f===f&&inBox(selBox(),p,10/(f.scale||1))){
+        mv={x:p.x,y:p.y};
+      }else{
+        clearSel();
+        lz={pts:[p.x,p.y]};f.lasso=lz.pts;
+      }
+      return;
+    }
     if(tool.k==='erase'){
       erased={before:f.strokes.slice(),changed:false,last:null};eraseAt(f,p,erased);
     }else{
@@ -363,6 +472,14 @@ function attachInk(f){
     }
   });
   cv.addEventListener('pointermove',function(e){
+    if(drawing&&mv){
+      var pm=pos(e);sel.dx=pm.x-mv.x;sel.dy=pm.y-mv.y;liveRedraw(f);return;
+    }
+    if(drawing&&lz){
+      var evl=(e.getCoalescedEvents&&e.getCoalescedEvents())||[];if(!evl.length)evl=[e];
+      evl.forEach(function(ev){var q=pos(ev),n=lz.pts.length,ddx=q.x-lz.pts[n-2],ddy=q.y-lz.pts[n-1];if(ddx*ddx+ddy*ddy>9)lz.pts.push(q.x,q.y);});
+      liveRedraw(f);return;
+    }
     if(!drawing||(!st&&!erased))return;
     moved=true;
     var evs=(e.getCoalescedEvents&&e.getCoalescedEvents())||[];
@@ -381,6 +498,17 @@ function attachInk(f){
     if(e.pointerType==='touch')return;
     if(!drawing)return;
     drawing=false;
+    if(mv){
+      mv=null;
+      if(sel&&Math.abs(sel.dx)+Math.abs(sel.dy)>0.5)moveSel(sel.dx,sel.dy);
+      else if(sel){sel.dx=sel.dy=0;redraw(f);}
+      return;
+    }
+    if(lz){
+      var pts=lz.pts;lz=null;f.lasso=null;
+      selectByLasso(f,pts);
+      return;
+    }
     if(erased){
       if(erased.changed){
         undoStack.push({t:'snap',f:f.id,strokes:erased.before});
@@ -451,6 +579,7 @@ function splitStroke(s,x,y,r){
 }
 function undo(){
   var a=undoStack.pop();if(!a)return;
+  if(sel){var sf=sel.f;sel=null;redraw(sf);paintSelUI();}
   var f=F[a.f];if(!f)return;
   if(a.t==='add'){
     var i=f.strokes.indexOf(a.s);if(i>=0)f.strokes.splice(i,1);
@@ -560,7 +689,8 @@ var ICON={
   pen:'<path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/>',
   mark:'<path d="M9 13l7-7 3 3-7 7z"/><path d="M9 13l-2 3 2 2 3-2"/><path d="M4 21h8"/>',
   erase:'<path d="M8 19h11"/><path d="M5 14l8-8 5 5-7 7H9z"/><path d="M9 10l5 5"/>',
-  undo:'<path d="M9 6L4 11l5 5"/><path d="M4 11h10a5 5 0 010 10h-3"/>'
+  undo:'<path d="M9 6L4 11l5 5"/><path d="M4 11h10a5 5 0 010 10h-3"/>',
+  lasso:'<path d="M12 5c4.4 0 8 2.2 8 5s-3.6 5-8 5-8-2.2-8-5 3.6-5 8-5z" stroke-dasharray="2.6 2.4"/><path d="M7 14.5c-1 1.5-.6 3.5 1.2 4.2 1.4.5 2.6-.3 2.8-1.7"/>'
 };
 function svg(name){return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+ICON[name]+'</svg>';}
 var toolBtns=[],swBtns=[],szBtns=[],eBtns=[],ttBtn=null;
@@ -568,7 +698,7 @@ var SWATCH=[{c:0,n:'Hvit'},{c:7,n:'Rød'},{c:5,n:'Oransje'},{c:6,n:'Gul'},{c:4,n
 var SIZE_N=['Tynn','Middels','Tykk'];
 (function(){
   var bar=$('#tools');
-  function div(){bar.appendChild(el('span','tdiv'));}
+  function div(cls){bar.appendChild(el('span','tdiv'+(cls?' '+cls:'')));}
   function iconBtn(name,label,match,pick){
     var b=el('button','ti draw');b.type='button';b.innerHTML=svg(name);
     b.setAttribute('aria-label',label);b.title=label;
@@ -578,6 +708,7 @@ var SIZE_N=['Tynn','Middels','Tykk'];
   iconBtn('pen','Penn',function(){return tool.k==='pen'&&tool.cat===0;},function(){return {k:'pen',cat:0,c:prefs.penC};});
   iconBtn('mark','Markør',function(){return tool.k==='mark';},function(){return {k:'mark',cat:0,c:prefs.markC};});
   iconBtn('erase','Visk',function(){return tool.k==='erase';},function(){return {k:'erase',cat:0,c:tool.c};});
+  iconBtn('lasso','Lasso: marker, flytt eller slett håndskrift',function(){return tool.k==='lasso';},function(){return {k:'lasso',cat:0,c:tool.c};});
   var u=el('button','ti');u.type='button';u.innerHTML=svg('undo');u.setAttribute('aria-label','Angre');u.title='Angre';
   u.addEventListener('click',undo);bar.appendChild(u);
   div();
@@ -593,25 +724,34 @@ var SIZE_N=['Tynn','Middels','Tykk'];
     var b=el('button','dotb draw');b.type='button';b.title=sw.n;b.setAttribute('aria-label','Farge '+sw.n.toLowerCase());
     var d=el('span');d.style.background=COL[sw.c];b.appendChild(d);
     b.addEventListener('click',function(){
+      if(tool.k==='lasso'&&sel){recolourSel(sw.c);return;}
       if(tool.k==='mark'){prefs.markC=sw.c;setTool({k:'mark',cat:0,c:sw.c});}
       else{prefs.penC=sw.c;setTool({k:'pen',cat:0,c:sw.c});}
     });
     colours.appendChild(b);swBtns.push({b:b,c:sw.c});
   });
-  div();
+  /* lasso: Merk alt, Slett, and how many strokes are picked. Shown instead of sizes and categories. */
+  var lopts=el('span','tgroup lopts');lopts.setAttribute('role','group');lopts.setAttribute('aria-label','Lasso');bar.appendChild(lopts);
+  lopts.appendChild(el('span','tdiv'));
+  var ba=el('button','cat','Merk alt');ba.type='button';ba.addEventListener('click',selectAll);lopts.appendChild(ba);
+  var bd=el('button','cat','Slett');bd.type='button';bd.id='selDel';bd.disabled=true;bd.addEventListener('click',deleteSel);lopts.appendChild(bd);
+  var sm=el('span','selmsg');sm.id='selMsg';sm.setAttribute('role','status');lopts.appendChild(sm);
+  div('nolasso');
+  var sizes=el('span','tgroup sizes');bar.appendChild(sizes);
   SIZE_N.forEach(function(n,i){
     var b=el('button','dotb size draw');b.type='button';b.title=n;b.setAttribute('aria-label','Strek '+n.toLowerCase());
     var d=el('span');d.style.width=d.style.height=[5,9,14][i]+'px';b.appendChild(d);
     b.addEventListener('click',function(){prefs.s=i;setTool({});});
-    bar.appendChild(b);szBtns.push(b);
+    sizes.appendChild(b);szBtns.push(b);
   });
-  div();
+  div('nolasso');
+  var cats=el('span','tgroup cats');bar.appendChild(cats);
   [1,2,3,4].forEach(function(i){
     var b=el('button','cat draw');b.type='button';b.style.setProperty('--cc','var(--c'+i+')');
     b.appendChild(el('span','sw'));b.appendChild(el('span','',CATS[i].n));
     b.setAttribute('aria-label','Penn for '+CATS[i].n.toLowerCase()+', farger halvtimen');
     b.addEventListener('click',function(){setTool({k:'pen',cat:i,c:i});});
-    bar.appendChild(b);toolBtns.push({b:b,match:function(){return tool.k==='pen'&&tool.cat===i;}});
+    cats.appendChild(b);toolBtns.push({b:b,match:function(){return tool.k==='pen'&&tool.cat===i;}});
   });
   bar.appendChild(el('span','grow'));
   ttBtn=el('button','switch');ttBtn.type='button';
@@ -633,6 +773,9 @@ function setTool(t){
   szBtns.forEach(function(b,i){b.setAttribute('aria-pressed',!prefs.tt&&(tool.k!=='erase'||prefs.em==='del')&&i===prefs.s?'true':'false');});
   eBtns.forEach(function(x){x.b.setAttribute('aria-pressed',x.m===prefs.em?'true':'false');});
   document.body.classList.toggle('erasing',erasing);
+  var lassoing=!prefs.tt&&tool.k==='lasso';
+  document.body.classList.toggle('lassoing',lassoing);
+  if(!lassoing)clearSel();
 }
 /* "Til tekst" on: the pencil writes into the fields and iPadOS turns it into typed text, nothing is drawn.
    Off: the pencil draws and only a finger tap opens a field for typing. */
@@ -800,6 +943,7 @@ async function setDate(k){
   await Promise.all(ids.map(async function(id){inks[id]=await kvGet('i:'+k+':'+id);}));
   var pin=await Promise.all([0,1,2].map(function(i){return kvGet('i:'+pk+':p'+i);}));
   if(my!==seq)return;
+  if(sel){sel=null;paintSelUI();}
   cur=k;undoStack.length=0;drawing=false;
   ids.forEach(function(id){
     var v=inks[id];F[id].strokes=v?decodeStrokes(v.st):[];F[id].u=v?(Number(v.u)||0):0;
@@ -1134,17 +1278,35 @@ $('#pdfBtn').addEventListener('click',async function(){
   }finally{btn.disabled=false;}
 });
 
+/* Layout follows how the iPad is held: lying down = two columns, standing = everything stacked.
+   iPadOS reports the turn before the new screen size is known, so the check runs again a few times as it settles. */
+function applyLayout(){
+  var lying=window.innerWidth>window.innerHeight;
+  var big=Math.max(screen.width||0,screen.height||0)>=900;
+  document.documentElement.classList.toggle('wide',lying&&big&&window.innerWidth>=700);
+}
+/* After a turn, iPadOS can keep the old zoom, so the page looks too wide or too narrow.
+   Pinning the scale for a moment, once the turn is done, resets it. Pinch zoom works again right after. */
 function resetZoom(){
   var m=document.querySelector('meta[name=viewport]');if(!m)return;
   var base='width=device-width, initial-scale=1';
   m.setAttribute('content',base+', minimum-scale=1, maximum-scale=1');
-  setTimeout(function(){m.setAttribute('content',base);},350);
+  setTimeout(function(){m.setAttribute('content',base);applyLayout();},300);
 }
-try{
-  var mq=window.matchMedia('(orientation: portrait)');
-  if(mq.addEventListener)mq.addEventListener('change',resetZoom);else if(mq.addListener)mq.addListener(resetZoom);
-}catch(e){}
-window.addEventListener('orientationchange',resetZoom);
+var turnT=[];
+function afterTurn(){
+  turnT.forEach(clearTimeout);
+  turnT=[
+    setTimeout(applyLayout,50),
+    setTimeout(applyLayout,250),
+    setTimeout(function(){applyLayout();resetZoom();},600),
+    setTimeout(applyLayout,1200)
+  ];
+}
+window.addEventListener('orientationchange',afterTurn);
+try{if(screen.orientation&&screen.orientation.addEventListener)screen.orientation.addEventListener('change',afterTurn);}catch(e){}
+window.addEventListener('resize',applyLayout);
+applyLayout();
 
 /* ask the browser to keep the data, and work offline */
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();}catch(e){}
