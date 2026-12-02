@@ -4,7 +4,7 @@ En frittstående nettapp (PWA) for daglig timeboxing på iPad med Apple Pencil. 
 
 ## Legg appen på hjemskjermen
 
-1. Åpne adressen i **Safari** på iPaden (ikke Chrome).
+1. Åpne https://ole-s-berg.github.io/timeboxing/ i **Safari** på iPaden (ikke Chrome).
 2. Trykk **Del**-knappen (firkanten med pil opp).
 3. Velg **Legg til på Hjem-skjerm**, og trykk **Legg til**.
 4. Åpne appen fra hjemskjermen én gang mens du har nett. Etter det virker den uten nett.
@@ -30,3 +30,7 @@ python3 -m http.server 8787 --directory .
 ```
 
 Åpne så http://localhost:8787.
+
+## Hosting
+
+GitHub Pages fra `main` i repoet `Ole-S-Berg/timeboxing`. Push til `main` publiserer på nytt i løpet av et par minutter. Husk å øke `VERSION` i `sw.js` først.
