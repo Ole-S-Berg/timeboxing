@@ -463,7 +463,7 @@ function buildPri(i){
   var row=el('div','pri');
   var chk=el('button','chk');chk.type='button';
   var inp=el('input','ftxt');inp.type='text';inp.maxLength=140;inp.autocomplete='off';
-  inp.placeholder=PH[i];inp.setAttribute('aria-label','Prioritet '+(i+1));
+  inp.setAttribute('aria-label',PH[i]);
   var f=makeField('p'+i,H_PRI,inp);f.pri=i;
   var tag=el('div','ptag');tag.hidden=true;
   row.appendChild(chk);row.appendChild(f.box);row.appendChild(tag);$('#pris').appendChild(row);
@@ -480,9 +480,9 @@ function buildPri(i){
 }
 for(var pi=0;pi<3;pi++)buildPri(pi);
 
-var dumpTxt=el('textarea','ftxt');dumpTxt.placeholder='Skriv eller tegn alt, sorter senere.';dumpTxt.setAttribute('aria-label','Brain dump');
+var dumpTxt=el('textarea','ftxt');dumpTxt.setAttribute('aria-label','Brain dump');
 var dumpF=makeField('b',H_DUMP,dumpTxt);dumpF.box.classList.add('box');$('#dumpMount').appendChild(dumpF.box);
-var jTxt=el('textarea','ftxt');jTxt.placeholder='Hvordan gikk dagen? Hva fungerte, hva gjorde ikke det, og hva tar du med deg videre?';jTxt.setAttribute('aria-label','Dagbok for dagen');
+var jTxt=el('textarea','ftxt');jTxt.setAttribute('aria-label','Dagbok for dagen');
 var jF=makeField('j',H_JOURNAL,jTxt);jF.box.classList.add('box');$('#journalMount').appendChild(jF.box);
 dumpTxt.addEventListener('input',function(){metaC[cur].dump=dumpTxt.value;touchMeta(cur);});
 jTxt.addEventListener('input',function(){metaC[cur].j=jTxt.value;touchMeta(cur);});
