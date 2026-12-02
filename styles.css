@@ -47,7 +47,8 @@ h1{font:600 44px/1 var(--display);margin:0;letter-spacing:.01em}
 
 .board{display:grid;gap:28px;grid-template-columns:minmax(0,1fr)}
 .left{display:flex;flex-direction:column;gap:28px;min-width:0}
-@media (min-width:900px){
+/* side by side only when the iPad lies on its side; standing up, everything is stacked */
+@media (min-width:900px) and (orientation:landscape){
   .board{grid-template-columns:minmax(300px,340px) minmax(0,1fr);column-gap:28px;align-items:start}
   .board>.card{border-left:1px solid var(--line);padding-left:28px}
 }
@@ -179,3 +180,9 @@ body.tool-text .tools .draw{opacity:.4}
   .tools .switch{gap:6px;padding-left:4px}
   .tools .cat{padding:0 7px;gap:5px}
 }
+
+/* the eraser shows its two modes where the colours are */
+.tools .eopts{display:none}
+body.erasing .tools .colours{display:none}
+body.erasing .tools .eopts{display:inline-flex}
+.tgroup{display:inline-flex;align-items:center;flex:none}

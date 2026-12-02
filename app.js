@@ -11,8 +11,9 @@ var F={};                    /* writing fields of the day on screen, by id */
 var prevInk=[null,null,null];
 var tool={k:'pen',c:0,cat:0,s:1}; /* k: pen, mark, erase, text. c: ink colour. cat: category the pen gives a half hour slot. s: size */
 var PEN_W=[1.4,2.2,3.4],MARK_W=[10,16,24];
-var prefs={penC:0,markC:6,s:1,tt:false}; /* tt: handwriting becomes text (iPadOS Scribble) */
-try{var pv=JSON.parse(localStorage.getItem('tb:tool'));if(pv&&typeof pv==='object'){prefs.penC=clampInt(pv.penC,0,7);prefs.markC=clampInt(pv.markC,0,7);prefs.s=clampInt(pv.s,0,2);prefs.tt=pv.tt===true;}}catch(e){}
+var prefs={penC:0,markC:6,s:1,tt:false,em:'obj'}; /* em: eraser takes whole strokes (obj) or only what it touches (del) */
+var ERASE_R=[6,12,22]; /* tt: handwriting becomes text (iPadOS Scribble) */
+try{var pv=JSON.parse(localStorage.getItem('tb:tool'));if(pv&&typeof pv==='object'){prefs.penC=clampInt(pv.penC,0,7);prefs.markC=clampInt(pv.markC,0,7);prefs.s=clampInt(pv.s,0,2);prefs.tt=pv.tt===true;prefs.em=pv.em==='del'?'del':'obj';}}catch(e){}
 var undoStack=[];
 var COL=['#e6ebf2','#6f9fdc','#9aa7ba','#c792ac','#7fb89c','#e49b7f','#dcc47a','#ef4b4b'];
 
@@ -352,7 +353,7 @@ function attachInk(f){
     var p=pos(e);
     drawing=true;
     if(tool.k==='erase'){
-      erased=[];eraseAt(f,p,erased);
+      erased={before:f.strokes.slice(),changed:false,last:null};eraseAt(f,p,erased);
     }else{
       var mk=tool.k==='mark';
       f.pw=(mk?MARK_W:PEN_W)[tool.s]/(f.scale||1);
@@ -381,9 +382,8 @@ function attachInk(f){
     if(!drawing)return;
     drawing=false;
     if(erased){
-      if(erased.length){
-        erased.sort(function(a,b){return a.i-b.i;});
-        undoStack.push({t:'erase',f:f.id,items:erased});
+      if(erased.changed){
+        undoStack.push({t:'snap',f:f.id,strokes:erased.before});
         commitInk(f);redraw(f);derived();
       }
       erased=null;return;
@@ -403,15 +403,51 @@ function attachInk(f){
   /* a mouse can still type: double click opens the field */
   cv.addEventListener('dblclick',function(){if(lastType==='mouse')focusText();});
 }
-function eraseAt(f,p,list){
-  var r=12/(f.scale||1),hit=false;
-  for(var i=f.strokes.length-1;i>=0;i--){
-    if(hitStroke(f.strokes[i],p.x,p.y,r)){
-      list.push({i:i,s:f.strokes[i]});
-      f.strokes.splice(i,1);hit=true;
-    }
+/* Eraser. Whole strokes: anything touched goes. Parts: only the bit under the eraser goes,
+   the rest of the stroke is split into pieces that stay. Fast movements are filled in between samples. */
+function eraseAt(f,p,er){
+  var r=(prefs.em==='del'?ERASE_R[prefs.s]:12)/(f.scale||1);
+  var pts=[p];
+  if(er.last){
+    var dx=p.x-er.last.x,dy=p.y-er.last.y,d=Math.sqrt(dx*dx+dy*dy),n=Math.floor(d/(r/2));
+    pts=[];for(var k=1;k<=n;k++)pts.push({x:er.last.x+dx*k/(n+1),y:er.last.y+dy*k/(n+1)});
+    pts.push(p);
   }
-  if(hit)redraw(f);
+  er.last=p;
+  var hit=false;
+  pts.forEach(function(q){
+    for(var i=f.strokes.length-1;i>=0;i--){
+      var s=f.strokes[i];
+      if(!hitStroke(s,q.x,q.y,r))continue;
+      hit=true;
+      if(prefs.em==='del'){
+        var parts=splitStroke(s,q.x,q.y,r);
+        f.strokes.splice.apply(f.strokes,[i,1].concat(parts));
+      }else{
+        f.strokes.splice(i,1);
+      }
+    }
+  });
+  if(hit){er.changed=true;redraw(f);}
+}
+function splitStroke(s,x,y,r){
+  var rr=r+s.w/2,a=s.a,step=Math.max(r/3,.5),dense=[];
+  /* add points on long segments so a cut can land between two samples */
+  for(var i=0;i<a.length;i+=2){
+    if(i>0){
+      var px=a[i-2],py=a[i-1],dx=a[i]-px,dy=a[i+1]-py,d=Math.sqrt(dx*dx+dy*dy),n=Math.floor(d/step);
+      for(var k=1;k<n;k++)dense.push(px+dx*k/n,py+dy*k/n);
+    }
+    dense.push(a[i],a[i+1]);
+  }
+  var out=[],run=[];
+  for(var j=0;j<dense.length;j+=2){
+    var ex=dense[j]-x,ey=dense[j+1]-y;
+    if(ex*ex+ey*ey<=rr*rr){if(run.length)out.push(run);run=[];}
+    else run.push(dense[j],dense[j+1]);
+  }
+  if(run.length)out.push(run);
+  return out.map(function(pa){var o={c:s.c,w:s.w,a:pa};if(s.m)o.m=1;return o;});
 }
 function undo(){
   var a=undoStack.pop();if(!a)return;
@@ -419,6 +455,8 @@ function undo(){
   if(a.t==='add'){
     var i=f.strokes.indexOf(a.s);if(i>=0)f.strokes.splice(i,1);
     if(a.slot&&a.pc!==null)setCat(a.slot,a.pc);
+  }else if(a.t==='snap'){
+    f.strokes=a.strokes.slice();
   }else{
     a.items.forEach(function(it){f.strokes.splice(Math.min(it.i,f.strokes.length),0,it.s);});
   }
@@ -525,7 +563,7 @@ var ICON={
   undo:'<path d="M9 6L4 11l5 5"/><path d="M4 11h10a5 5 0 010 10h-3"/>'
 };
 function svg(name){return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+ICON[name]+'</svg>';}
-var toolBtns=[],swBtns=[],szBtns=[],ttBtn=null;
+var toolBtns=[],swBtns=[],szBtns=[],eBtns=[],ttBtn=null;
 var SWATCH=[{c:0,n:'Hvit'},{c:7,n:'Rød'},{c:5,n:'Oransje'},{c:6,n:'Gul'},{c:4,n:'Grønn'},{c:1,n:'Blå'},{c:3,n:'Rosa'}];
 var SIZE_N=['Tynn','Middels','Tykk'];
 (function(){
@@ -543,6 +581,14 @@ var SIZE_N=['Tynn','Middels','Tykk'];
   var u=el('button','ti');u.type='button';u.innerHTML=svg('undo');u.setAttribute('aria-label','Angre');u.title='Angre';
   u.addEventListener('click',undo);bar.appendChild(u);
   div();
+  var colours=el('span','tgroup colours');bar.appendChild(colours);
+  var eopts=el('span','tgroup eopts');eopts.setAttribute('role','group');eopts.setAttribute('aria-label','Viskelær');bar.appendChild(eopts);
+  [['obj','Hele streker'],['del','Deler']].forEach(function(o){
+    var b=el('button','cat eopt',o[1]);b.type='button';
+    b.setAttribute('aria-label',o[0]==='obj'?'Visk hele streker':'Visk bare det viskelæret treffer');
+    b.addEventListener('click',function(){prefs.em=o[0];setTool({k:'erase'});});
+    eopts.appendChild(b);eBtns.push({b:b,m:o[0]});
+  });
   SWATCH.forEach(function(sw){
     var b=el('button','dotb draw');b.type='button';b.title=sw.n;b.setAttribute('aria-label','Farge '+sw.n.toLowerCase());
     var d=el('span');d.style.background=COL[sw.c];b.appendChild(d);
@@ -550,13 +596,13 @@ var SIZE_N=['Tynn','Middels','Tykk'];
       if(tool.k==='mark'){prefs.markC=sw.c;setTool({k:'mark',cat:0,c:sw.c});}
       else{prefs.penC=sw.c;setTool({k:'pen',cat:0,c:sw.c});}
     });
-    bar.appendChild(b);swBtns.push({b:b,c:sw.c});
+    colours.appendChild(b);swBtns.push({b:b,c:sw.c});
   });
   div();
   SIZE_N.forEach(function(n,i){
     var b=el('button','dotb size draw');b.type='button';b.title=n;b.setAttribute('aria-label','Strek '+n.toLowerCase());
     var d=el('span');d.style.width=d.style.height=[5,9,14][i]+'px';b.appendChild(d);
-    b.addEventListener('click',function(){prefs.s=i;if(tool.k==='erase')tool.k='pen';setTool({});});
+    b.addEventListener('click',function(){prefs.s=i;setTool({});});
     bar.appendChild(b);szBtns.push(b);
   });
   div();
@@ -583,7 +629,10 @@ function setTool(t){
   toolBtns.forEach(function(x){x.b.setAttribute('aria-pressed',!prefs.tt&&x.match()?'true':'false');});
   var colourOn=!prefs.tt&&((tool.k==='pen'&&tool.cat===0)||tool.k==='mark');
   swBtns.forEach(function(x){x.b.setAttribute('aria-pressed',colourOn&&tool.c===x.c?'true':'false');});
-  szBtns.forEach(function(b,i){b.setAttribute('aria-pressed',!prefs.tt&&tool.k!=='erase'&&i===prefs.s?'true':'false');});
+  var erasing=!prefs.tt&&tool.k==='erase';
+  szBtns.forEach(function(b,i){b.setAttribute('aria-pressed',!prefs.tt&&(tool.k!=='erase'||prefs.em==='del')&&i===prefs.s?'true':'false');});
+  eBtns.forEach(function(x){x.b.setAttribute('aria-pressed',x.m===prefs.em?'true':'false');});
+  document.body.classList.toggle('erasing',erasing);
 }
 /* "Til tekst" on: the pencil writes into the fields and iPadOS turns it into typed text, nothing is drawn.
    Off: the pencil draws and only a finger tap opens a field for typing. */
@@ -1084,6 +1133,18 @@ $('#pdfBtn').addEventListener('click',async function(){
     dayMsg('Klarte ikke å lage PDF.');
   }finally{btn.disabled=false;}
 });
+
+function resetZoom(){
+  var m=document.querySelector('meta[name=viewport]');if(!m)return;
+  var base='width=device-width, initial-scale=1';
+  m.setAttribute('content',base+', minimum-scale=1, maximum-scale=1');
+  setTimeout(function(){m.setAttribute('content',base);},350);
+}
+try{
+  var mq=window.matchMedia('(orientation: portrait)');
+  if(mq.addEventListener)mq.addEventListener('change',resetZoom);else if(mq.addListener)mq.addListener(resetZoom);
+}catch(e){}
+window.addEventListener('orientationchange',resetZoom);
 
 /* ask the browser to keep the data, and work offline */
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();}catch(e){}
