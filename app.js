@@ -249,7 +249,7 @@ function makeField(id,H,textEl){
   try{f.ctx=cv.getContext('2d');}catch(e){}
   box._f=f;F[id]=f;
   lockText(textEl,true);
-  textEl.addEventListener('blur',function(){if(!prefs.tt)lockText(textEl,true);});
+  textEl.addEventListener('blur',function(){if(prefs.tt)return;lockText(textEl,true);if(f.stepBack)f.stepBack();});
   setH(f,H);
   attachInk(f);
   if(ro)ro.observe(box);
@@ -270,26 +270,48 @@ function attachInk(f){
       var n=f.txt.value.length;f.txt.setSelectionRange(n,n);
     }catch(e){}
   }
-  var tap=null;
+  /* Finger: iPadOS only opens the keyboard when the tap lands on the text field itself.
+     So when a finger touches down, the ink layer of this field steps aside (pointer-events none)
+     and the field is unlocked. The tap then reaches the field the normal way: keyboard, caret where you tapped.
+     If the finger moves, it is a scroll, and the field is locked again. */
+  var tap=null,tapTimer=0;
   function first(e){return (e.touches&&e.touches[0])||(e.changedTouches&&e.changedTouches[0]);}
+  function stepAside(){lockText(f.txt,false);cv.style.pointerEvents='none';}
+  function stepBack(){
+    if(prefs.tt)return;
+    if(document.activeElement===f.txt)return;
+    cv.style.pointerEvents='';lockText(f.txt,true);
+  }
+  f.stepBack=function(){cv.style.pointerEvents='';};
   cv.addEventListener('touchstart',function(e){
     var t=first(e);if(!t)return;
     if(t.touchType==='stylus'){if(e.cancelable)e.preventDefault();tap=null;return;}
-    tap=(e.touches.length===1)?{x:t.clientX,y:t.clientY,t:Date.now()}:null;
+    if(prefs.tt||e.touches.length!==1){tap=null;return;}
+    tap={x:t.clientX,y:t.clientY};
+    clearTimeout(tapTimer);
+    stepAside();
   },{passive:false});
   cv.addEventListener('touchmove',function(e){
     var t=first(e);if(!t)return;
     if(t.touchType==='stylus'){if(e.cancelable)e.preventDefault();return;}
-    if(tap&&(Math.abs(t.clientX-tap.x)>10||Math.abs(t.clientY-tap.y)>10))tap=null;
+    if(tap&&(Math.abs(t.clientX-tap.x)>10||Math.abs(t.clientY-tap.y)>10)){tap=null;stepBack();}
   },{passive:false});
-  /* the keyboard only opens when focus happens inside the touch itself, so it is done on touchend */
-  cv.addEventListener('touchend',function(e){
-    var t=first(e);if(!t||t.touchType==='stylus'||!tap)return;
-    var ok=Date.now()-tap.t<600;tap=null;
-    if(!ok)return;
+  function endTouch(e){
+    var t=first(e);if(!t||t.touchType==='stylus')return;
+    tap=null;
+    /* if the tap did not end up in the field (a scroll, a long press), put the ink layer back */
+    clearTimeout(tapTimer);
+    tapTimer=setTimeout(stepBack,700);
+  }
+  cv.addEventListener('touchend',endTouch);
+  cv.addEventListener('touchcancel',endTouch);
+  /* the pen on an open field: close it and let the pen draw from the next stroke */
+  f.txt.addEventListener('pointerdown',function(e){
+    if(e.pointerType!=='pen'||prefs.tt)return;
     if(e.cancelable)e.preventDefault();
-    focusText();
-  },{passive:false});
+    try{f.txt.blur();}catch(x){}
+    cv.style.pointerEvents='';lockText(f.txt,true);
+  });
   cv.addEventListener('pointerdown',function(e){
     lastType=e.pointerType;moved=false;
     if(e.pointerType==='touch')return;
@@ -544,6 +566,7 @@ function applyTextMode(){
   Object.keys(F).forEach(function(id){
     var t2=F[id].txt;
     lockText(t2,!on&&document.activeElement!==t2);
+    if(!on&&document.activeElement!==t2)F[id].cv.style.pointerEvents='';
   });
 }
 function setTextMode(on){prefs.tt=on;applyTextMode();setTool({});}
