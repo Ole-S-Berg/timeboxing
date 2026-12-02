@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0f1722">
+<meta name="description" content="Daglig timeboxing for iPad og Apple Pencil">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Timeboxing">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+<link rel="preload" href="fonts/caveat-600.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css">
+<title>Timeboxing</title>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Timeboxing</h1>
+    <div class="datebar">
+      <button class="btn" id="prev" type="button" aria-label="Forrige dag">‹</button>
+      <div class="dl"><span id="dlabel"></span><span id="drel" class="rel"></span></div>
+      <button class="btn" id="next" type="button" aria-label="Neste dag">›</button>
+      <button class="btn" id="goToday" type="button">I dag</button>
+      <button class="btn" id="goTomorrow" type="button">I morgen</button>
+    </div>
+  </header>
+
+  <div class="tools" id="tools" role="toolbar" aria-label="Verktøy"></div>
+
+  <div class="board">
+    <div class="left">
+      <section class="card" aria-labelledby="h-pri">
+        <h2 id="h-pri">Topp 3 <span class="meta" id="pmeta"></span></h2>
+        <div id="pris"></div>
+      </section>
+
+      <section class="card" id="carry" hidden aria-labelledby="carryTitle">
+        <h2 id="carryTitle">Ikke ferdig</h2>
+        <div id="carryList"></div>
+        <p class="cnote" id="carryNote"></p>
+      </section>
+
+      <section class="card" aria-labelledby="h-dump">
+        <h2 id="h-dump">Brain dump</h2>
+        <div id="dumpMount"></div>
+        <div class="actions"><button class="btn small" id="bMore" type="button">Mer plass</button></div>
+      </section>
+    </div>
+
+    <section class="card" aria-labelledby="h-plan">
+      <h2 id="h-plan">Dagsplan <span class="meta" id="sync"></span></h2>
+      <div class="chips" id="chips"></div>
+      <p class="note" id="note"></p>
+      <div class="sched-head" aria-hidden="true"><span></span><span>:00</span><span>:30</span></div>
+      <div id="grid"></div>
+      <div class="actions">
+        <button class="btn small" id="copy" type="button">Kopier tekst</button>
+        <button class="btn small" id="eveBtn" type="button">Vis kveld til 22</button>
+        <span class="status" id="copied" role="status"></span>
+      </div>
+      <textarea id="copybox" readonly hidden aria-label="Planen som tekst"></textarea>
+    </section>
+  </div>
+
+  <section class="card journal" aria-labelledby="h-journal">
+    <h2 id="h-journal">Dagbok <span class="meta" id="jmeta"></span></h2>
+    <div id="journalMount"></div>
+    <div class="actions">
+      <button class="btn small" id="jMore" type="button">Mer plass</button>
+      <button class="btn small" id="switchDay" type="button"></button>
+    </div>
+  </section>
+
+  <footer class="backup" aria-labelledby="h-backup">
+    <h2 id="h-backup">Sikkerhetskopi</h2>
+    <p class="meta">Alt lagres bare på denne enheten. Eksporter jevnlig og legg fila i Filer eller iCloud Drive.</p>
+    <div class="actions">
+      <button class="btn small" id="exportBtn" type="button">Eksporter alt</button>
+      <button class="btn small" id="importBtn" type="button">Importer</button>
+      <input type="file" id="importFile" accept="application/json,.json" hidden>
+      <span class="status" id="backupMsg" role="status"></span>
+    </div>
+  </footer>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

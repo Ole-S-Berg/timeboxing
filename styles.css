@@ -1,0 +1,133 @@
+/* Timeboxing: a ruled notebook page for Apple Pencil. Hairline rules instead of boxes, handwriting only for the title, section names and the time scale, ink blue palette. Every field is a writing surface. */
+@font-face{
+  font-family:'Caveat';
+  font-style:normal;
+  font-weight:600;
+  font-display:swap;
+  src:url(fonts/caveat-600.woff2) format('woff2');
+}
+:root{
+  --bg:#0f1722;
+  --line:#2b3748;
+  --text:#e6ebf2;
+  --muted:#8a97aa;
+  --faint:#5d6b80;
+  --accent:#8fb4e8;
+  --warn:#e49b7f;
+  --c1:#6f9fdc;
+  --c2:#9aa7ba;
+  --c3:#c792ac;
+  --c4:#7fb89c;
+  --on-cat:#0f1722;
+  --display:'Caveat','Bradley Hand','Segoe Print',cursive;
+  --font:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+html,body{margin:0}
+body{background:var(--bg);color:var(--text);font:16px/1.45 var(--font);min-height:100%;-webkit-text-size-adjust:100%}
+button,input,textarea{font-family:inherit;color:inherit}
+button{touch-action:manipulation}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{max-width:1280px;margin:0 auto;padding:20px 16px 72px}
+
+header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px 24px;padding-bottom:12px}
+h1{font:600 44px/1 var(--display);margin:0;letter-spacing:.01em}
+.datebar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.dl{font-weight:600;font-size:15px;min-width:160px;text-align:center}
+.rel{margin-left:6px;font-weight:400;color:var(--muted)}
+.btn{min-height:40px;padding:0 14px;border:1px solid var(--line);border-radius:4px;background:none;font-size:14px;cursor:pointer}
+.btn:hover{border-color:var(--faint)}
+.btn.small{min-height:36px;padding:0 12px}
+.btn[disabled]{opacity:.4;cursor:default}
+
+.tools{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--bg);padding:8px 0 10px;margin-bottom:18px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.tool{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:4px;background:none;font-size:14px;cursor:pointer}
+.tool .sw{width:12px;height:12px;border-radius:2px;background:var(--cc,var(--text))}
+.tool[aria-pressed="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,transparent)}
+.tools .sep{width:1px;align-self:stretch;background:var(--line);margin:4px 4px}
+.tools .grow{flex:1}
+
+.board{display:grid;gap:28px;grid-template-columns:minmax(0,1fr)}
+.left{display:flex;flex-direction:column;gap:28px;min-width:0}
+@media (min-width:900px){
+  .board{grid-template-columns:minmax(300px,340px) minmax(0,1fr);column-gap:28px;align-items:start}
+  .board>.card{border-left:1px solid var(--line);padding-left:28px}
+}
+.card{min-width:0}
+.card h2{font:600 26px/1 var(--display);margin:0 0 6px;padding-bottom:6px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.meta{font:400 13px var(--font);color:var(--muted)}
+.journal{margin-top:32px;padding-top:18px;border-top:1px solid var(--line)}
+.journal h2{border-bottom:0;margin-bottom:10px;padding-bottom:0}
+
+/* writing surfaces */
+.fld{position:relative;width:100%;min-width:0}
+.ftxt{position:absolute;inset:0;width:100%;height:100%;background:none;border:0;font-size:16px;line-height:1.5;resize:none;padding:8px 10px}
+input.ftxt{padding:0 34px 0 10px}
+.ink{position:absolute;inset:0;width:100%;height:100%;z-index:1;touch-action:pan-y;cursor:crosshair;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+body.tool-text .ink{cursor:text}
+.ftxt::placeholder{color:var(--faint)}
+.box{border:1px solid var(--line);border-radius:4px}
+
+.pri{display:grid;grid-template-columns:26px minmax(0,1fr);column-gap:10px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line)}
+.pri:last-child{border-bottom:0}
+.chk{width:22px;height:22px;border-radius:3px;border:1px solid var(--faint);background:none;padding:0;font-size:13px;font-weight:700;line-height:1;color:var(--bg);cursor:pointer}
+.pri.done .chk{background:var(--accent);border-color:var(--accent)}
+.pri.done .ftxt{text-decoration:line-through;color:var(--muted)}
+.pri.done .ink{opacity:.45}
+.ptag{grid-column:2;font-size:12.5px;color:var(--muted);padding:0 2px 6px}
+.ptag.warn{color:var(--warn)}
+
+.carryItem{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}
+.carryItem:last-child{border-bottom:0}
+.ct{min-width:0;overflow-wrap:anywhere}
+.mini{display:block;width:220px;height:42px}
+.cnote{margin:8px 0 0;font-size:13px;color:var(--warn)}
+.cnote:empty{display:none}
+
+.chips{display:flex;flex-wrap:wrap;gap:4px 16px;margin:8px 0 6px;font-size:13px;color:var(--muted)}
+.chip{display:inline-flex;align-items:center;gap:6px}
+.chip .sw{width:10px;height:10px;border-radius:2px;background:var(--cc)}
+.chip.on{color:var(--text)}
+.note{margin:0 0 10px;font-size:13px;color:var(--muted);min-height:1.4em}
+.note.warn{color:var(--warn)}
+
+.sched-head,.hour{display:grid;grid-template-columns:34px minmax(0,1fr) minmax(0,1fr);gap:0}
+.sched-head{font:600 20px/1 var(--display);color:var(--muted);padding-bottom:4px}
+.sched-head span:nth-child(n+2){padding-left:10px}
+.hour{border-top:1px solid var(--line)}
+.hour.eve{display:none}
+.showEve .hour.eve{display:grid}
+.hl{font:600 20px/1 var(--display);padding-top:10px}
+.cell{--cc:var(--line);border-left:1px solid var(--line)}
+.cell.has{box-shadow:inset 3px 0 0 var(--cc);background:color-mix(in srgb,var(--cc) 12%,transparent)}
+.cell.c1{--cc:var(--c1)}
+.cell.c2{--cc:var(--c2)}
+.cell.c3{--cc:var(--c3)}
+.cell.c4{--cc:var(--c4)}
+.cell.now{outline:1px solid var(--accent);outline-offset:-1px}
+.dot{position:absolute;right:4px;top:4px;z-index:2;width:22px;height:22px;border-radius:3px;border:1px dashed var(--faint);background:none;color:var(--on-cat);font-size:11px;font-weight:700;line-height:1;padding:0;cursor:pointer}
+.cell.has .dot{border:0;background:var(--cc)}
+.dit{position:absolute;right:4px;bottom:4px;z-index:2;display:none;width:22px;height:22px;border:1px solid var(--line);border-radius:3px;background:none;color:var(--muted);font-size:14px;line-height:1;padding:0;cursor:pointer}
+.cell.canDit .dit{display:block}
+
+.actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px}
+.status{font-size:13px;color:var(--muted)}
+#copybox{width:100%;height:160px;margin-top:12px;background:none;border:1px solid var(--line);border-radius:4px;padding:10px;font-size:14px}
+@media (max-width:560px){
+  .sched-head,.hour{grid-template-columns:26px minmax(0,1fr) minmax(0,1fr)}
+  .sched-head span:nth-child(n+2){padding-left:8px}
+  h1{font-size:38px}
+  .dl{min-width:0}
+  .tool{padding:0 10px}
+}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto !important;transition:none !important}}
+
+/* standalone on iPad: keep clear of the status bar and home indicator */
+.wrap{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right));padding-bottom:max(72px,env(safe-area-inset-bottom))}
+html{overscroll-behavior-y:none}
+
+.backup{margin-top:40px;padding-top:18px;border-top:1px solid var(--line)}
+.backup h2{font:600 26px/1 var(--display);margin:0 0 6px}
+.backup .meta{margin:0}
