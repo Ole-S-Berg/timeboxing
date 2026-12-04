@@ -1,5 +1,5 @@
-/* Cache first. Bump VERSION whenever a file changes, so the iPad picks up the new version and old caches are removed. */
-var VERSION='timeboxing-v14';
+/* Cache first. Bump VERSION whenever a file changes (and APP_VERSION in app.js to the same number), so the iPad picks up the new version and old caches are removed. */
+var VERSION='timeboxing-v15';
 var FILES=[
   './',
   'index.html',
@@ -13,7 +13,7 @@ var FILES=[
   'icons/apple-touch-icon.png'
 ];
 self.addEventListener('install',function(e){
-  e.waitUntil(caches.open(VERSION).then(function(c){return c.addAll(FILES);}).then(function(){return self.skipWaiting();}));
+  e.waitUntil(caches.open(VERSION).then(function(c){return c.addAll(FILES.map(function(f){return new Request(f,{cache:'reload'});}));}).then(function(){return self.skipWaiting();}));
 });
 self.addEventListener('activate',function(e){
   e.waitUntil(caches.keys().then(function(keys){

@@ -1699,8 +1699,15 @@ if('serviceWorker' in navigator&&location.protocol!=='file:'){
     if(!hadSw||reloaded||drawing)return;
     reloaded=true;location.reload();
   });
-  window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){});});
+  var swReg=null;
+  window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').then(function(r){swReg=r;}).catch(function(){});});
+  /* a home screen app is often resumed, not restarted: look for a new version each time it comes back to the front */
+  document.addEventListener('visibilitychange',function(){if(!document.hidden&&swReg&&!drawing){try{swReg.update();}catch(e){}}});
 }
+
+/* version shown at the bottom of the page, so it is easy to see which one the iPad runs */
+var APP_VERSION=15;
+$('#appVer').textContent='Versjon '+APP_VERSION;
 
 /* start */
 openIdb().then(function(i){

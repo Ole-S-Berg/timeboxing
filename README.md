@@ -19,7 +19,7 @@ Sletter du appen fra hjemskjermen, sletter iPadOS også dataene. Eksporter førs
 
 - `index.html`, `styles.css`, `app.js`: selve appen, uten rammeverk og byggesteg.
 - `manifest.webmanifest`, `icons/`: det som trengs for hjemskjermen.
-- `sw.js`: service worker som lagrer filene for bruk uten nett. **Øk `VERSION` i `sw.js` hver gang en fil endres**, ellers får iPaden ikke den nye versjonen.
+- `sw.js`: service worker som lagrer filene for bruk uten nett. **Øk `VERSION` i `sw.js` og `APP_VERSION` i `app.js` til samme tall hver gang en fil endres**, ellers får iPaden ikke den nye versjonen. Versjonsnummeret vises nederst i appen.
 - `fonts/caveat-600.woff2`: fonten Caveat (SIL Open Font License), lagt lokalt for bruk uten nett.
 - `referanse_index.html`: prototypen appen er bygget fra.
 

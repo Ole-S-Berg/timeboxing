@@ -151,6 +151,7 @@ select.inp option{background:var(--bg);color:var(--text)}
 .backup{margin-top:40px;padding-top:18px;border-top:1px solid var(--line)}
 .backup h2{font:600 26px/1 var(--display);margin:0 0 6px}
 .backup .meta{margin:0}
+.backup .ver{margin-top:14px;color:var(--faint)}
 
 body.tool-text .ink{pointer-events:none}
 
