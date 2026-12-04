@@ -74,6 +74,15 @@ body.tool-text .ink{cursor:text}
 .ptag{grid-column:2;font-size:12.5px;color:var(--muted);padding:0 2px 6px}
 .ptag.warn{color:var(--warn)}
 
+/* I tankeskyen: three lines that stay the same every day */
+.srow{display:grid;grid-template-columns:3px minmax(0,1fr) auto;column-gap:12px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line)}
+.srow:last-child{border-bottom:0}
+.sbar{width:3px;height:30px;border-radius:2px;background:var(--line)}
+.srow.has .sbar{background:var(--yellow)}
+.sside{display:flex;flex-direction:column;align-items:flex-end;gap:4px;min-width:48px}
+.sage{font-size:12px;color:var(--faint);white-space:nowrap}
+.btn.sdone{min-height:28px;padding:0 9px;font-size:12.5px;color:var(--muted)}
+
 .carryItem{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}
 .carryItem:last-child{border-bottom:0}
 .ct{min-width:0;overflow-wrap:anywhere}

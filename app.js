@@ -600,6 +600,12 @@ function touchMeta(k){
   setSync('Lagret på denne enheten');
 }
 function commitInk(f){
+  if(f.sky!==undefined){
+    f.u=Date.now();
+    kvSet('g:sky:'+f.id,{u:f.u,st:encodeStrokes(f.strokes)});
+    skyStamp(f.sky);paintSky(f.sky);skySave();
+    return;
+  }
   f.u=Date.now();
   kvSet('i:'+cur+':'+f.id,{u:f.u,st:encodeStrokes(f.strokes)});
   var m=metaC[cur];
@@ -681,6 +687,62 @@ var jTxt=el('textarea','ftxt');jTxt.setAttribute('aria-label','Dagbok for dagen'
 var jF=makeField('j',H_JOURNAL,jTxt);jF.box.classList.add('box');$('#journalMount').appendChild(jF.box);
 dumpTxt.addEventListener('input',function(){metaC[cur].dump=dumpTxt.value;touchMeta(cur);});
 jTxt.addEventListener('input',function(){metaC[cur].j=jTxt.value;touchMeta(cur);});
+/* I tankeskyen: three lines that are the same on every day, until they are marked as solved. Stored apart from the days (g:sky) */
+var sky={u:0,it:[{t:'',s:0},{t:'',s:0},{t:'',s:0}]},skyRows=[];
+function normSky(x){
+  var e={u:0,it:[{t:'',s:0},{t:'',s:0},{t:'',s:0}]};
+  if(!x||typeof x!=='object')return e;
+  e.u=Number(x.u)||0;
+  if(Array.isArray(x.it))for(var i=0;i<3;i++){var p=x.it[i];if(p&&typeof p==='object')e.it[i]={t:String(p.t||''),s:Number(p.s)||0};}
+  return e;
+}
+function skyHas(i){return !!(sky.it[i].t.trim()||skyRows[i].f.strokes.length);}
+function skyStamp(i){var h=skyHas(i);if(h&&!sky.it[i].s)sky.it[i].s=Date.now();if(!h)sky.it[i].s=0;}
+function skySave(){sky.u=Date.now();kvSet('g:sky',sky);setSync('Lagret på denne enheten');}
+function skyAge(s){
+  var d0=new Date(s);d0.setHours(0,0,0,0);
+  var d=Math.round((parseKey(todayKey())-d0)/86400000);
+  return d<=0?'i dag':d===1?'1 dag':d+' dager';
+}
+function paintSky(i){
+  var r=skyRows[i],it=sky.it[i],h=skyHas(i);
+  if(r.inp.value!==it.t)r.inp.value=it.t;
+  r.row.classList.toggle('has',h);
+  r.done.hidden=!h;
+  r.age.textContent=h&&it.s?skyAge(it.s):'';
+}
+function paintSkyAll(){for(var i=0;i<3;i++)paintSky(i);}
+(function(){
+  for(var i=0;i<3;i++)(function(i){
+    var row=el('div','srow'),bar=el('span','sbar');
+    var inp=el('input','ftxt');inp.type='text';inp.maxLength=140;inp.autocomplete='off';
+    inp.setAttribute('aria-label','I tankeskyen, linje '+(i+1));
+    var f=makeField('t'+i,H_PRI,inp);f.sky=i;
+    var side=el('div','sside'),age=el('span','sage');
+    var done=el('button','btn sdone','Løst');done.type='button';done.hidden=true;
+    side.appendChild(age);side.appendChild(done);
+    row.appendChild(bar);row.appendChild(f.box);row.appendChild(side);
+    $('#skyList').appendChild(row);
+    skyRows.push({row:row,bar:bar,inp:inp,f:f,age:age,done:done});
+    inp.addEventListener('input',function(){sky.it[i].t=inp.value;skyStamp(i);paintSky(i);skySave();});
+    done.addEventListener('click',function(){
+      ask('Er dette løst?','Linjen i tankeskyen tømmes, både tekst og håndskrift, og forsvinner fra alle dager. Dette kan ikke angres.','Ja, fjern den',function(){
+        if(sel&&sel.f===f){sel=null;paintSelUI();}
+        for(var k=undoStack.length-1;k>=0;k--){if(undoStack[k].f===f.id)undoStack.splice(k,1);}
+        sky.it[i]={t:'',s:0};f.strokes=[];redraw(f);commitInk(f);
+      });
+    });
+  })(i);
+})();
+async function loadSky(){
+  sky=normSky(await kvGet('g:sky'));
+  for(var i=0;i<3;i++){
+    var f=skyRows[i].f,v=await kvGet('g:sky:'+f.id);
+    f.strokes=v?decodeStrokes(v.st):[];f.u=v?(Number(v.u)||0):0;redraw(f);
+  }
+  paintSkyAll();
+}
+
 /* more or less room. Never shrink a field so far that handwriting ends up outside it */
 function inkBottom(list){
   var b=0;
@@ -972,7 +1034,7 @@ function paintAll(){
   if(jTxt.value!==m.j)jTxt.value=m.j;
   setH(dumpF,H_DUMP+STEP_DUMP*m.x.b);
   setH(jF,H_JOURNAL+STEP_JOURNAL*m.x.j);
-  paintRoom();
+  paintRoom();paintSkyAll();
   SLOTS.forEach(paintSlot);
   derived();paintCarry();paintSwitch();markNow();
 }
@@ -981,7 +1043,7 @@ async function setDate(k){
   var my=++seq;
   var pk=addDays(k,-1);
   await loadMeta(k);await loadMeta(pk);
-  var ids=Object.keys(F),inks={};
+  var ids=Object.keys(F).filter(function(id){return F[id].sky===undefined;}),inks={};
   await Promise.all(ids.map(async function(id){inks[id]=await kvGet('i:'+k+':'+id);}));
   var pin=await Promise.all([0,1,2].map(function(i){return kvGet('i:'+pk+':p'+i);}));
   if(my!==seq)return;
@@ -1012,6 +1074,8 @@ $('#copy').addEventListener('click',async function(){
   d.pri.forEach(function(p,i){if(p.t.trim())lines.push((i+1)+'. '+(p.d?'[x] ':'')+p.t);});
   lines.push('','Plan');
   SLOTS.forEach(function(k){var s=d.s[k];if(s&&s.t.trim())lines.push(k+' '+s.t+(s.c?' ('+CATS[s.c].n+')':''));});
+  var sk=sky.it.filter(function(it){return it.t.trim();});
+  if(sk.length){lines.push('','I tankeskyen');sk.forEach(function(it,n){lines.push((n+1)+'. '+it.t);});}
   if(d.dump.trim()){lines.push('','Brain dump',d.dump.trim());}
   if(d.j.trim()){lines.push('','Dagbok',d.j.trim());}
   var text=lines.join('\n');
@@ -1026,7 +1090,7 @@ $('#copy').addEventListener('click',async function(){
   setTimeout(function(){if(msg.textContent==='Kopiert')msg.textContent='';},2500);
 });
 document.addEventListener('visibilitychange',function(){
-  if(!document.hidden){markNow();}
+  if(!document.hidden){markNow();paintSkyAll();}
 });
 setInterval(markNow,60000);
 
@@ -1071,7 +1135,7 @@ function kvAll(){
     }catch(e){res(out);}
   });
 }
-function validKey(k){return /^m:\d{4}-\d{2}-\d{2}$/.test(k)||/^i:\d{4}-\d{2}-\d{2}:[a-z0-9]+$/.test(k);}
+function validKey(k){return /^g:sky(:t[0-2])?$/.test(k)||/^m:\d{4}-\d{2}-\d{2}$/.test(k)||/^i:\d{4}-\d{2}-\d{2}:[a-z0-9]+$/.test(k);}
 function stamp(v){return v&&typeof v==='object'?(Number(v.u)||0):0;}
 function backupMsg(t){
   var m=$('#backupMsg');m.textContent=t;
@@ -1079,7 +1143,7 @@ function backupMsg(t){
 }
 $('#exportBtn').addEventListener('click',async function(){
   var all=await kvAll(),data={},days={};
-  Object.keys(all).forEach(function(k){if(validKey(k)){data[k]=all[k];days[k.slice(2,12)]=1;}});
+  Object.keys(all).forEach(function(k){if(validKey(k)){data[k]=all[k];if(k[0]!=='g')days[k.slice(2,12)]=1;}});
   var file={app:'timeboxing',versjon:1,eksportert:new Date().toISOString(),data:data};
   var name='timeboxing-sikkerhetskopi-'+todayKey()+'.json';
   var blob=new Blob([JSON.stringify(file)],{type:'application/json'});
@@ -1106,6 +1170,7 @@ $('#importFile').addEventListener('change',async function(){
     if(!have||stamp(inc)>stamp(have)){await kvSet(k,inc);added++;}else{kept++;}
   }
   metaC={};
+  await loadSky();
   await setDate(cur||todayKey());
   backupMsg('Gjenopprettet. '+added+' oppdatert, '+kept+' var allerede nyest her.');
 });
@@ -1116,28 +1181,30 @@ function dayMsg(t){
   clearTimeout(dayMsg.t);dayMsg.t=setTimeout(function(){if(m.textContent===t)m.textContent='';},6000);
 }
 function dayName(k){return parseKey(k).toLocaleDateString('nb-NO',{weekday:'long',day:'numeric',month:'long'});}
-var delDlg=$('#delDlg'),delKey='';
-$('#delBtn').addEventListener('click',function(){
-  delKey=cur;
-  var n=dayName(cur);
-  $('#delTitle').textContent='Slette '+n+'?';
-  $('#delText').textContent='Alt på denne dagen slettes: Topp 3, brain dump, dagsplan, dagbok og all håndskrift. Andre dager blir ikke rørt. Dette kan ikke angres.';
-  $('#delOk').textContent='Slett '+n;
+var delDlg=$('#delDlg'),dlgDo=null;
+function ask(title,text,ok,fn){
+  $('#delTitle').textContent=title;$('#delText').textContent=text;$('#delOk').textContent=ok;
+  dlgDo=fn;
   if(delDlg.showModal)delDlg.showModal();
-  else if(window.confirm('Slette '+n+'? Alt på denne dagen slettes, og det kan ikke angres.'))deleteDay(delKey);
+  else if(window.confirm(title+' '+text)){dlgDo=null;fn();}
+}
+$('#delBtn').addEventListener('click',function(){
+  var k=cur,n=dayName(k);
+  ask('Slette '+n+'?','Alt på denne dagen slettes: Topp 3, brain dump, dagsplan, dagbok og all håndskrift. Andre dager og I tankeskyen blir ikke rørt. Dette kan ikke angres.','Slett '+n,function(){deleteDay(k);});
 });
 $('#delCancel').addEventListener('click',function(){delDlg.close();});
 delDlg.addEventListener('click',function(e){if(e.target===delDlg)delDlg.close();});
-$('#delOk').addEventListener('click',function(){delDlg.close();deleteDay(delKey);});
+$('#delOk').addEventListener('click',function(){delDlg.close();var fn=dlgDo;dlgDo=null;if(fn)fn();});
 async function deleteDay(k){
   if(!k)return;
-  var keys=['m:'+k].concat(Object.keys(F).map(function(id){return 'i:'+k+':'+id;}));
+  var dayIds=Object.keys(F).filter(function(id){return F[id].sky===undefined;});
+  var keys=['m:'+k].concat(dayIds.map(function(id){return 'i:'+k+':'+id;}));
   await Promise.all(keys.map(kvDel));
   try{localStorage.removeItem('tb:'+k);}catch(e){}
   metaC[k]=emptyMeta();
   if(k===cur){
     undoStack.length=0;
-    Object.keys(F).forEach(function(id){F[id].strokes=[];F[id].u=0;redraw(F[id]);});
+    dayIds.forEach(function(id){F[id].strokes=[];F[id].u=0;redraw(F[id]);});
     paintAll();
   }
   dayMsg(cap(dayName(k))+' er slettet.');
@@ -1270,6 +1337,13 @@ function drawDay(){
     field(p.f,done);
     if(!p.tag.hidden)block(p.tag);
   });
+  skyRows.forEach(function(r,i){
+    borders(r.row);
+    var b=r.bar.getBoundingClientRect();
+    ctx.fillStyle=getComputedStyle(r.bar).backgroundColor;ctx.fillRect(b.left,b.top,b.width,b.height);
+    field(r.f,false);
+    if(r.age.textContent)txt(r.age);
+  });
   borders(dumpF.box);field(dumpF,false);
 
   chipEls.forEach(function(ce){
@@ -1359,6 +1433,6 @@ if('serviceWorker' in navigator&&location.protocol!=='file:'){
 /* start */
 openIdb().then(function(i){
   idb=i;
-  return setDate(todayKey());
+  return loadSky().then(function(){return setDate(todayKey());});
 });
 })();
