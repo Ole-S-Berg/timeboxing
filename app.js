@@ -318,7 +318,10 @@ function moveSel(dx,dy){
   }
   var touched=selFields();
   plan.forEach(function(p){if(touched.indexOf(p.tgt)<0)touched.push(p.tgt);});
-  snapMulti(touched);
+  /* the category colour of a half hour follows the ink: remember the colours so Angre can put them back */
+  var md=metaC[cur],before={};
+  touched.forEach(function(g){if(g.slot){var sv=md.s[g.slot];before[g.slot]=sv?{t:sv.t,c:sv.c}:null;}});
+  snapMulti(touched);undoStack[undoStack.length-1].cats=before;
   var items=[];
   plan.forEach(function(p){
     var src=p.it.f,i=src.strokes.indexOf(p.it.s);if(i>=0)src.strokes.splice(i,1);
@@ -327,6 +330,17 @@ function moveSel(dx,dy){
     var o={c:p.it.s.c,w:p.it.s.w*p.k/K,a:a};if(p.it.s.m)o.m=1;
     p.tgt.strokes.push(o);items.push({f:p.tgt,s:o});
   });
+  /* a half hour left without ink or text loses its colour; a half hour that gets ink from a coloured one takes that colour */
+  var catMoves=[];
+  plan.forEach(function(p){
+    var a=p.it.f.slot,b=p.tgt.slot;
+    if(a&&b&&a!==b){var c=(before[a]&&before[a].c)||0;if(c)catMoves.push([b,c]);}
+  });
+  touched.forEach(function(g){
+    if(!g.slot||g.strokes.length)return;
+    var sv=md.s[g.slot];if(sv&&sv.c&&!sv.t.trim())setSlot(g.slot,{c:0});
+  });
+  catMoves.forEach(function(x){setSlot(x[0],{c:x[1]});});
   makeSel(items);
   commitMany(touched);
 }
@@ -662,6 +676,11 @@ function undo(){
   if(a.t==='multi'){
     var fs=[];
     a.snaps.forEach(function(sn){var g=F[sn.f];if(!g)return;g.strokes=sn.strokes.slice();fs.push(g);});
+    if(a.cats){
+      var mc=metaC[cur];
+      Object.keys(a.cats).forEach(function(k){var v=a.cats[k];if(v)mc.s[k]={t:v.t,c:v.c};else delete mc.s[k];paintSlot(k);});
+      touchMeta(cur);
+    }
     commitMany(fs);return;
   }
   var f=F[a.f];if(!f)return;
