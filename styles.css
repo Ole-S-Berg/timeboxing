@@ -129,6 +129,25 @@ body.tool-text .ink{cursor:text}
 .wrap{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right));padding-bottom:max(72px,env(safe-area-inset-bottom))}
 html{overscroll-behavior-y:none}
 
+/* routines */
+.routines{margin-top:40px;padding-top:18px;border-top:1px solid var(--line)}
+.routines h2{font:600 26px/1 var(--display);margin:0 0 6px}
+.routines .meta{margin:0 0 8px}
+.rutRow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+.rutRow:last-child{border-bottom:0}
+.rutRow .rn{font-weight:600}
+.rutRow .rd{color:var(--muted);font-size:14px}
+.rutRow .sw{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;vertical-align:1px}
+.fl{display:block;font-size:13px;color:var(--muted);margin:12px 0 5px}
+.inp{width:100%;min-height:42px;padding:0 10px;background:none;border:1px solid var(--line);border-radius:4px;font-size:16px;color:var(--text)}
+select.inp{-webkit-appearance:none;appearance:none}
+select.inp option{background:var(--bg);color:var(--text)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.days{display:flex;flex-wrap:wrap;gap:6px}
+.days .btn{min-width:46px;padding:0 8px}
+.days .btn[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-cat)}
+.chkl{display:flex;align-items:center;gap:10px;margin-top:14px;font-size:15px}
+.chkl input{width:20px;height:20px;accent-color:var(--accent)}
 .backup{margin-top:40px;padding-top:18px;border-top:1px solid var(--line)}
 .backup h2{font:600 26px/1 var(--display);margin:0 0 6px}
 .backup .meta{margin:0}
@@ -148,6 +167,8 @@ body.tool-text .ink{pointer-events:none}
 .dlg .actions{justify-content:flex-end;margin-top:18px}
 
 /* toolbar: one quiet line, no boxes */
+/* see-through layer for the lasso loop and ink being dragged; never catches touches */
+.selLayer{position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:30}
 .tools{position:sticky;top:0;z-index:20;display:flex;flex-wrap:nowrap;align-items:center;gap:2px;background:var(--bg);padding:6px 0;margin-bottom:18px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 .tools::-webkit-scrollbar{display:none}
 .tools button{flex:none;border:0;background:none;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}

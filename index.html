@@ -91,6 +91,13 @@
     <p class="status" id="dayMsg" role="status"></p>
   </section>
 
+  <section class="routines" aria-labelledby="h-rut">
+    <h2 id="h-rut">Rutiner</h2>
+    <p class="meta">Faste blokker som legges inn i dagsplanen på dagene du velger, fra i dag og fremover. Ledige ruter fylles, det du har skrevet selv blir ikke rørt. Fjerner du en blokk en dag, kommer den ikke tilbake den dagen.</p>
+    <div id="rutList"></div>
+    <div class="actions"><button class="btn small" id="rutAdd" type="button">Ny rutine</button></div>
+  </section>
+
   <footer class="backup" aria-labelledby="h-backup">
     <h2 id="h-backup">Sikkerhetskopi</h2>
     <p class="meta">Alt lagres bare på denne enheten. Sikkerhetskopien er en datafil som gjenoppretter eller flytter alle dagene, den er ikke laget for å leses. Vil du ha et bilde av en dag, bruk «Lagre dagen som PDF». Lagre sikkerhetskopien i Filer eller iCloud Drive innimellom.</p>
@@ -109,6 +116,27 @@
   <div class="actions">
     <button class="btn" id="delCancel" type="button" autofocus>Avbryt</button>
     <button class="btn danger" id="delOk" type="button"></button>
+  </div>
+</dialog>
+<dialog class="dlg" id="rutDlg" aria-labelledby="rutTitle">
+  <h2 id="rutTitle">Ny rutine</h2>
+  <label class="fl" for="rutName">Navn</label>
+  <input class="inp" id="rutName" type="text" maxlength="60" autocomplete="off">
+  <span class="fl">Dager</span>
+  <div class="days" id="rutDays"></div>
+  <div class="two">
+    <div><label class="fl" for="rutTime">Starter</label><select class="inp" id="rutTime"></select></div>
+    <div><label class="fl" for="rutLen">Varighet</label><select class="inp" id="rutLen"></select></div>
+  </div>
+  <label class="fl" for="rutCat">Kategori</label>
+  <select class="inp" id="rutCat"></select>
+  <label class="chkl"><input type="checkbox" id="rutTop"> Legg den også i Topp 3</label>
+  <p class="status" id="rutErr" role="status"></p>
+  <div class="actions">
+    <button class="btn danger" id="rutDel" type="button">Slett</button>
+    <span class="grow"></span>
+    <button class="btn" id="rutCancel" type="button">Avbryt</button>
+    <button class="btn" id="rutSave" type="button">Lagre</button>
   </div>
 </dialog>
 <script src="app.js"></script>

@@ -85,7 +85,7 @@ function kvDel(key){
 
 /* day data */
 function emptyMeta(){
-  return {u:0,pri:[{t:'',d:false,m:0,x:false},{t:'',d:false,m:0,x:false},{t:'',d:false,m:0,x:false}],dump:'',j:'',s:{},ik:{},x:{b:0,j:0}};
+  return {u:0,pri:[{t:'',d:false,m:0,x:false},{t:'',d:false,m:0,x:false},{t:'',d:false,m:0,x:false}],dump:'',j:'',s:{},ik:{},x:{b:0,j:0},r:{}};
 }
 function slotKey(k){return 's'+k.replace(':','');}
 var SLOTS=[],SLOTSET={};
@@ -108,6 +108,7 @@ function norm(x){
   }
   if(x.ik&&typeof x.ik==='object'){Object.keys(x.ik).forEach(function(id){var n=Number(x.ik[id]);if(isFinite(n)&&n>0)e.ik[id]=n;});}
   if(x.x&&typeof x.x==='object'){e.x.b=clampInt(x.x.b,0,12);e.x.j=clampInt(x.x.j,0,12);}
+  if(x.r&&typeof x.r==='object'){Object.keys(x.r).forEach(function(id){if(/^[a-z0-9]{1,16}$/.test(id))e.r[id]=1;});}
   return e;
 }
 async function loadMeta(k){
@@ -181,26 +182,18 @@ function redraw(f,extra){
   ctx.setTransform(1,0,0,1,0,0);
   ctx.clearRect(0,0,f.cv.width,f.cv.height);
   ctx.setTransform(f.dpr*f.scale,0,0,f.dpr*f.scale,0,0);
-  if(sel&&sel.f===f){
+  if(sel&&f.strokes.some(isSel)){
     var picked=f.strokes.filter(isSel),rest=f.strokes.filter(function(s){return !isSel(s);});
     paintStrokes(ctx,extra?rest.concat([extra]):rest);
-    ctx.save();ctx.translate(sel.dx,sel.dy);
-    /* soft halo in the accent colour under the selected ink */
-    ctx.globalAlpha=.35;ctx.strokeStyle=ACCENT;ctx.fillStyle=ACCENT;ctx.lineCap='round';ctx.lineJoin='round';
-    picked.forEach(function(s){ctx.lineWidth=s.w+7/f.scale;strokePath(ctx,s.a);});
-    ctx.globalAlpha=1;
-    paintStrokes(ctx,picked);
-    ctx.restore();
-    var b=selBox();
-    ctx.save();ctx.setLineDash([6/f.scale,5/f.scale]);ctx.lineWidth=1/f.scale;ctx.strokeStyle=ACCENT;
-    ctx.strokeRect(b.x0+sel.dx,b.y0+sel.dy,b.x1-b.x0,b.y1-b.y0);ctx.restore();
+    /* while the selection is dragged it is drawn on the layer over the page instead */
+    if(!sel.moving){
+      ctx.globalAlpha=.35;ctx.strokeStyle=ACCENT;ctx.fillStyle=ACCENT;ctx.lineCap='round';ctx.lineJoin='round';
+      picked.forEach(function(s){ctx.lineWidth=s.w+7/f.scale;strokePath(ctx,s.a);});
+      ctx.globalAlpha=1;
+      paintStrokes(ctx,picked);
+    }
   }else{
     paintStrokes(ctx,extra?f.strokes.concat([extra]):f.strokes);
-  }
-  if(f.lasso&&f.lasso.length>=4){
-    var L=f.lasso;
-    ctx.save();ctx.setLineDash([5/f.scale,5/f.scale]);ctx.lineWidth=1.5/f.scale;ctx.strokeStyle=ACCENT;
-    ctx.beginPath();ctx.moveTo(L[0],L[1]);for(var i=2;i<L.length;i+=2)ctx.lineTo(L[i],L[i+1]);ctx.closePath();ctx.stroke();ctx.restore();
   }
 }
 function liveRedraw(f){
@@ -208,20 +201,59 @@ function liveRedraw(f){
   f.raf2=requestAnimationFrame(function(){f.raf2=0;redraw(f);});
 }
 
-/* --- selection (lasso) --- */
-var sel=null,lastF=null,ACCENT='#8fb4e8';
+/* --- selection (lasso) ---
+   Works across fields: the loop can go over several boxes, and the selection can be dragged into another box.
+   The loop, the frame and the ink being dragged are drawn on a see-through layer over the page. Coordinates here are screen points. */
+var sel=null,lastF=null,lasso=null,ACCENT='#8fb4e8';
 try{var av=getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();if(av)ACCENT=av;}catch(e){}
-function isSel(s){return !!(sel&&sel.list.indexOf(s)>=0);}
-function selBox(){
+var lay=document.createElement('canvas');lay.className='selLayer';lay.setAttribute('aria-hidden','true');document.body.appendChild(lay);
+var layCtx=null;try{layCtx=lay.getContext('2d');}catch(e){}
+function isSel(s){return !!(sel&&sel.set.has(s));}
+function makeSel(items){sel=items.length?{items:items,set:new Set(items.map(function(it){return it.s;})),dx:0,dy:0,moving:false}:null;}
+function selFields(){var out=[];if(sel)sel.items.forEach(function(it){if(out.indexOf(it.f)<0)out.push(it.f);});return out;}
+function fRect(f){return f.box.getBoundingClientRect();}
+function allFields(){return Object.keys(F).map(function(id){return F[id];}).filter(function(f){return fRect(f).width>=2;});}
+function selBoxC(){
   var x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
-  sel.list.forEach(function(s){
-    var h=s.w/2;
-    for(var i=0;i<s.a.length;i+=2){x0=Math.min(x0,s.a[i]-h);y0=Math.min(y0,s.a[i+1]-h);x1=Math.max(x1,s.a[i]+h);y1=Math.max(y1,s.a[i+1]+h);}
+  sel.items.forEach(function(it){
+    var r=fRect(it.f),k=r.width/UW,a=it.s.a,h=it.s.w*k/2;
+    for(var i=0;i<a.length;i+=2){var x=r.left+a[i]*k,y=r.top+a[i+1]*k;x0=Math.min(x0,x-h);y0=Math.min(y0,y-h);x1=Math.max(x1,x+h);y1=Math.max(y1,y+h);}
   });
-  var pd=6/(sel.f.scale||1);
-  return {x0:x0-pd,y0:y0-pd,x1:x1+pd,y1:y1+pd};
+  return {x0:x0-6,y0:y0-6,x1:x1+6,y1:y1+6};
 }
-function inBox(b,p,slack){return p.x>=b.x0-slack&&p.x<=b.x1+slack&&p.y>=b.y0-slack&&p.y<=b.y1+slack;}
+function paintLayer(){
+  if(!layCtx)return;
+  var w=window.innerWidth,h=window.innerHeight,d=Math.min(window.devicePixelRatio||1,3);
+  var W=Math.round(w*d),H=Math.round(h*d);
+  if(lay.width!==W||lay.height!==H){lay.width=W;lay.height=H;}
+  var c=layCtx;
+  c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,W,H);
+  if(!sel&&!lasso)return;
+  c.setTransform(d,0,0,d,0,0);
+  if(sel){
+    if(sel.moving){
+      sel.items.forEach(function(it){
+        var r=fRect(it.f),k=r.width/UW;
+        c.save();c.translate(r.left+sel.dx,r.top+sel.dy);c.scale(k,k);
+        c.globalAlpha=.35;c.strokeStyle=ACCENT;c.fillStyle=ACCENT;c.lineCap='round';c.lineJoin='round';c.lineWidth=it.s.w+7/k;strokePath(c,it.s.a);
+        c.globalAlpha=1;paintStrokes(c,[it.s]);
+        c.restore();
+      });
+    }
+    var b=selBoxC();
+    c.save();c.setLineDash([6,5]);c.lineWidth=1;c.strokeStyle=ACCENT;
+    c.strokeRect(b.x0+sel.dx,b.y0+sel.dy,b.x1-b.x0,b.y1-b.y0);c.restore();
+  }
+  if(lasso&&lasso.length>=4){
+    c.save();c.setLineDash([5,5]);c.lineWidth=1.5;c.strokeStyle=ACCENT;
+    c.beginPath();c.moveTo(lasso[0],lasso[1]);for(var i=2;i<lasso.length;i+=2)c.lineTo(lasso[i],lasso[i+1]);c.closePath();c.stroke();c.restore();
+  }
+}
+var layRaf=0;
+function liveLayer(){if(layRaf)return;layRaf=requestAnimationFrame(function(){layRaf=0;paintLayer();});}
+window.addEventListener('scroll',function(){if(sel||lasso)liveLayer();},{passive:true});
+window.addEventListener('resize',function(){if(sel||lasso)liveLayer();});
+if(window.visualViewport)window.visualViewport.addEventListener('resize',function(){if(sel||lasso)liveLayer();});
 function inPoly(L,x,y){
   var inside=false;
   for(var i=0,j=L.length-2;i<L.length;j=i,i+=2){
@@ -230,56 +262,97 @@ function inPoly(L,x,y){
   }
   return inside;
 }
-/* a stroke is picked when at least half of its points lie inside the lasso */
-function selectByLasso(f,L){
-  if(L.length<6){redraw(f);paintSelUI();return;}
-  var list=f.strokes.filter(function(s){
-    var n=0,t=0;
-    for(var i=0;i<s.a.length;i+=2){t++;if(inPoly(L,s.a[i],s.a[i+1]))n++;}
-    return t&&n/t>=.5;
-  });
-  sel=list.length?{f:f,list:list,dx:0,dy:0}:null;
-  redraw(f);paintSelUI();
+/* a stroke is picked when at least half of its points lie inside the loop, in whichever field it is */
+function selectByLasso(L){
+  var items=[];
+  if(L&&L.length>=6){
+    var lx0=1e9,ly0=1e9,lx1=-1e9,ly1=-1e9;
+    for(var i=0;i<L.length;i+=2){lx0=Math.min(lx0,L[i]);lx1=Math.max(lx1,L[i]);ly0=Math.min(ly0,L[i+1]);ly1=Math.max(ly1,L[i+1]);}
+    allFields().forEach(function(f){
+      if(!f.strokes.length)return;
+      var r=fRect(f);
+      if(r.right<lx0||r.left>lx1||r.bottom<ly0||r.top>ly1)return;
+      var k=r.width/UW;
+      f.strokes.forEach(function(s){
+        var n=0,t=0;
+        for(var j=0;j<s.a.length;j+=2){t++;if(inPoly(L,r.left+s.a[j]*k,r.top+s.a[j+1]*k))n++;}
+        if(t&&n/t>=.5)items.push({f:f,s:s});
+      });
+    });
+  }
+  makeSel(items);
+  selFields().forEach(function(f){redraw(f);});
+  paintLayer();paintSelUI();
 }
 function clearSel(){
-  if(!sel)return;
-  var f=sel.f;sel=null;redraw(f);paintSelUI();
+  if(!sel){paintLayer();return;}
+  var fs=selFields();sel=null;fs.forEach(function(f){redraw(f);});paintLayer();paintSelUI();
 }
 /* "Merk alt": all handwriting in the field you worked in last (Brain dump if none yet) */
 function selectAll(){
-  var f=(sel&&sel.f)||lastF||F.b;
+  var f=lastF||F.b;
   clearSel();
   if(!f.strokes.length){selMsg('Ingen håndskrift i feltet.');return;}
-  sel={f:f,list:f.strokes.slice(),dx:0,dy:0};
-  redraw(f);paintSelUI();
+  makeSel(f.strokes.map(function(s){return {f:f,s:s};}));
+  redraw(f);paintLayer();paintSelUI();
 }
 function snapUndo(f){undoStack.push({t:'snap',f:f.id,strokes:f.strokes.slice()});}
-function replaceSel(fn){
-  var f=sel.f;snapUndo(f);
-  var next=[];
-  f.strokes=f.strokes.map(function(s){if(!isSel(s))return s;var n=fn(s);next.push(n);return n;});
-  sel.list=next;sel.dx=sel.dy=0;
-  redraw(f);commitInk(f);derived();
-}
+function snapMulti(fs){undoStack.push({t:'multi',snaps:fs.map(function(f){return {f:f.id,strokes:f.strokes.slice()};})});}
+function commitMany(fs){fs.forEach(function(f){redraw(f);commitInk(f);});derived();paintLayer();paintSelUI();}
+/* drop the dragged selection: every stroke lands in the field under its middle. If any would land outside all fields, nothing moves */
 function moveSel(dx,dy){
-  replaceSel(function(s){
-    var a=s.a.slice();for(var i=0;i<a.length;i+=2){a[i]+=dx;a[i+1]+=dy;}
-    var o={c:s.c,w:s.w,a:a};if(s.m)o.m=1;return o;
+  var fields=allFields(),plan=[],miss=false;
+  sel.items.forEach(function(it){
+    var r=fRect(it.f),k=r.width/UW,a=it.s.a,pts=[],cx=0,cy=0;
+    for(var i=0;i<a.length;i+=2){var x=r.left+a[i]*k+dx,y=r.top+a[i+1]*k+dy;pts.push(x,y);cx+=x;cy+=y;}
+    cx/=a.length/2;cy/=a.length/2;
+    var tgt=null;
+    for(var j=0;j<fields.length;j++){var R=fRect(fields[j]);if(cx>=R.left&&cx<=R.right&&cy>=R.top&&cy<=R.bottom){tgt=fields[j];break;}}
+    if(!tgt){miss=true;return;}
+    plan.push({it:it,tgt:tgt,pts:pts,k:k});
   });
+  if(miss){
+    sel.dx=sel.dy=0;sel.moving=false;
+    selFields().forEach(function(f){redraw(f);});paintLayer();
+    selMsg('Slipp innenfor et felt.');return;
+  }
+  var touched=selFields();
+  plan.forEach(function(p){if(touched.indexOf(p.tgt)<0)touched.push(p.tgt);});
+  snapMulti(touched);
+  var items=[];
+  plan.forEach(function(p){
+    var src=p.it.f,i=src.strokes.indexOf(p.it.s);if(i>=0)src.strokes.splice(i,1);
+    var R=fRect(p.tgt),K=R.width/UW,a=[];
+    for(var j=0;j<p.pts.length;j+=2)a.push((p.pts[j]-R.left)/K,(p.pts[j+1]-R.top)/K);
+    var o={c:p.it.s.c,w:p.it.s.w*p.k/K,a:a};if(p.it.s.m)o.m=1;
+    p.tgt.strokes.push(o);items.push({f:p.tgt,s:o});
+  });
+  makeSel(items);
+  commitMany(touched);
 }
 function recolourSel(c){
-  replaceSel(function(s){var o={c:c,w:s.w,a:s.a.slice()};if(s.m)o.m=1;return o;});
+  var fs=selFields();snapMulti(fs);
+  var items=[];
+  sel.items.forEach(function(it){
+    var o={c:c,w:it.s.w,a:it.s.a.slice()};if(it.s.m)o.m=1;
+    var i=it.f.strokes.indexOf(it.s);if(i>=0)it.f.strokes[i]=o;
+    items.push({f:it.f,s:o});
+  });
+  makeSel(items);
+  commitMany(fs);
 }
 function deleteSel(){
   if(!sel)return;
-  var f=sel.f;snapUndo(f);
-  f.strokes=f.strokes.filter(function(s){return !isSel(s);});
-  sel=null;redraw(f);commitInk(f);derived();paintSelUI();
+  var fs=selFields();snapMulti(fs);
+  var gone=sel.set;
+  fs.forEach(function(f){f.strokes=f.strokes.filter(function(s){return !gone.has(s);});});
+  sel=null;
+  commitMany(fs);
 }
-function selMsg(t){var m=$('#selMsg');if(!m)return;m.textContent=t;clearTimeout(selMsg.t);selMsg.t=setTimeout(function(){m.textContent='';},2500);}
+function selMsg(t){var m=$('#selMsg');if(!m)return;m.textContent=t;clearTimeout(selMsg.t);selMsg.t=setTimeout(function(){selMsg.t=0;m.textContent='';paintSelUI();},2500);}
 function paintSelUI(){
   var d=$('#selDel');if(d)d.disabled=!sel;
-  var n=$('#selMsg');if(n&&sel)n.textContent=sel.list.length+(sel.list.length===1?' strek':' streker');
+  var n=$('#selMsg');if(n&&sel)n.textContent=sel.items.length+(sel.items.length===1?' strek':' streker');
   else if(n&&!selMsg.t)n.textContent='';
 }
 /* the highlighter is see-through, so it is repainted whole once per frame instead of segment by segment */
@@ -452,13 +525,18 @@ function attachInk(f){
     var p=pos(e);
     drawing=true;lastF=f;
     if(tool.k==='lasso'){
-      /* inside the current selection: move it. Anywhere else: draw a new lasso. */
-      if(sel&&sel.f===f&&inBox(selBox(),p,10/(f.scale||1))){
-        mv={x:p.x,y:p.y};
-      }else{
-        clearSel();
-        lz={pts:[p.x,p.y]};f.lasso=lz.pts;
+      /* inside the frame of the current selection: drag it. Anywhere else: draw a new loop. */
+      var cx=e.clientX,cy=e.clientY;
+      if(sel){
+        var b=selBoxC();
+        if(cx>=b.x0-10&&cx<=b.x1+10&&cy>=b.y0-10&&cy<=b.y1+10){
+          mv={x:cx,y:cy};sel.moving=true;sel.dx=sel.dy=0;
+          selFields().forEach(function(g){redraw(g);});paintLayer();
+          return;
+        }
       }
+      clearSel();
+      lz=true;lasso=[cx,cy];paintLayer();
       return;
     }
     if(tool.k==='erase'){
@@ -473,12 +551,13 @@ function attachInk(f){
   });
   cv.addEventListener('pointermove',function(e){
     if(drawing&&mv){
-      var pm=pos(e);sel.dx=pm.x-mv.x;sel.dy=pm.y-mv.y;liveRedraw(f);return;
+      if(sel){sel.dx=e.clientX-mv.x;sel.dy=e.clientY-mv.y;liveLayer();}
+      return;
     }
     if(drawing&&lz){
       var evl=(e.getCoalescedEvents&&e.getCoalescedEvents())||[];if(!evl.length)evl=[e];
-      evl.forEach(function(ev){var q=pos(ev),n=lz.pts.length,ddx=q.x-lz.pts[n-2],ddy=q.y-lz.pts[n-1];if(ddx*ddx+ddy*ddy>9)lz.pts.push(q.x,q.y);});
-      liveRedraw(f);return;
+      evl.forEach(function(ev){var n=lasso.length,ddx=ev.clientX-lasso[n-2],ddy=ev.clientY-lasso[n-1];if(ddx*ddx+ddy*ddy>4)lasso.push(ev.clientX,ev.clientY);});
+      liveLayer();return;
     }
     if(!drawing||(!st&&!erased))return;
     moved=true;
@@ -500,13 +579,13 @@ function attachInk(f){
     drawing=false;
     if(mv){
       mv=null;
-      if(sel&&Math.abs(sel.dx)+Math.abs(sel.dy)>0.5)moveSel(sel.dx,sel.dy);
-      else if(sel){sel.dx=sel.dy=0;redraw(f);}
+      if(sel&&Math.abs(sel.dx)+Math.abs(sel.dy)>1)moveSel(sel.dx,sel.dy);
+      else if(sel){sel.dx=sel.dy=0;sel.moving=false;selFields().forEach(function(g){redraw(g);});paintLayer();}
       return;
     }
     if(lz){
-      var pts=lz.pts;lz=null;f.lasso=null;
-      selectByLasso(f,pts);
+      var L=lasso;lz=null;lasso=null;
+      selectByLasso(L);
       return;
     }
     if(erased){
@@ -579,7 +658,12 @@ function splitStroke(s,x,y,r){
 }
 function undo(){
   var a=undoStack.pop();if(!a)return;
-  if(sel){var sf=sel.f;sel=null;redraw(sf);paintSelUI();}
+  clearSel();
+  if(a.t==='multi'){
+    var fs=[];
+    a.snaps.forEach(function(sn){var g=F[sn.f];if(!g)return;g.strokes=sn.strokes.slice();fs.push(g);});
+    commitMany(fs);return;
+  }
   var f=F[a.f];if(!f)return;
   if(a.t==='add'){
     var i=f.strokes.indexOf(a.s);if(i>=0)f.strokes.splice(i,1);
@@ -727,8 +811,8 @@ function paintSkyAll(){for(var i=0;i<3;i++)paintSky(i);}
     inp.addEventListener('input',function(){sky.it[i].t=inp.value;skyStamp(i);paintSky(i);skySave();});
     done.addEventListener('click',function(){
       ask('Er dette løst?','Linjen i tankeskyen tømmes, både tekst og håndskrift, og forsvinner fra alle dager. Dette kan ikke angres.','Ja, fjern den',function(){
-        if(sel&&sel.f===f){sel=null;paintSelUI();}
-        for(var k=undoStack.length-1;k>=0;k--){if(undoStack[k].f===f.id)undoStack.splice(k,1);}
+        clearSel();
+        for(var k=undoStack.length-1;k>=0;k--){var u=undoStack[k];if(u.f===f.id||(u.snaps&&u.snaps.some(function(sn){return sn.f===f.id;})))undoStack.splice(k,1);}
         sky.it[i]={t:'',s:0};f.strokes=[];redraw(f);commitInk(f);
       });
     });
@@ -742,6 +826,112 @@ async function loadSky(){
   }
   paintSkyAll();
 }
+
+/* Routines: fixed blocks on chosen weekdays, e.g. "Trene, tirsdag og fredag kl 14:00".
+   When a day from today onwards is opened, each routine for that weekday fills the empty half hours once.
+   The day remembers it (meta r), so a block you remove does not come back. Stored apart from the days (g:rut). */
+var rut={u:0,list:[]};
+var WD=['mandag','tirsdag','onsdag','torsdag','fredag','lørdag','søndag'],WDS=['Man','Tir','Ons','Tor','Fre','Lør','Søn'];
+function normRut(x){
+  var e={u:0,list:[]};
+  if(!x||typeof x!=='object')return e;
+  e.u=Number(x.u)||0;
+  if(Array.isArray(x.list))x.list.forEach(function(r){
+    if(!r||typeof r!=='object'||!/^[a-z0-9]{1,16}$/.test(String(r.id)))return;
+    var d=Array.isArray(r.d)?r.d.map(Number).filter(function(n){return n>=0&&n<=6;}):[];
+    e.list.push({id:String(r.id),n:String(r.n||'').slice(0,60),d:d,t:SLOTSET[r.t]?r.t:'14:00',l:clampInt(r.l,1,8)||1,c:clampInt(r.c,0,4),top:!!r.top});
+  });
+  return e;
+}
+async function loadRut(){rut=normRut(await kvGet('g:rut'));paintRut();}
+function saveRut(){rut.u=Date.now();kvSet('g:rut',rut);}
+function lenText(l){return l===1?'30 min':fmtH(l*30);}
+function daysText(d){
+  var s=d.slice().sort();
+  if(s.length===7)return 'hver dag';
+  if(s.join()==='0,1,2,3,4')return 'hverdager';
+  if(s.join()==='5,6')return 'helg';
+  var w=s.map(function(i){return WD[i];});
+  return w.length>1?w.slice(0,-1).join(', ')+' og '+w[w.length-1]:w[0]||'';
+}
+function applyRoutines(k){
+  if(k<todayKey()||!rut.list.length)return false;
+  var m=metaC[k],wd=(parseKey(k).getDay()+6)%7,changed=false;
+  rut.list.forEach(function(r){
+    if(m.r[r.id]||r.d.indexOf(wd)<0)return;
+    m.r[r.id]=1;changed=true;
+    var i0=SLOTS.indexOf(r.t);
+    for(var j=0;j<r.l&&i0+j<SLOTS.length;j++){
+      var key=SLOTS[i0+j],s=m.s[key];
+      if((s&&(s.t.trim()||s.c))||F[slotKey(key)].strokes.length)continue;
+      m.s[key]={t:r.n,c:r.c};
+    }
+    if(r.top&&r.n.trim()&&!m.pri.some(function(p){return p.t.trim()===r.n.trim();})){
+      for(var p=0;p<3;p++){if(!m.pri[p].t.trim()&&!F['p'+p].strokes.length){m.pri[p]={t:r.n,d:false,m:0,x:false};break;}}
+    }
+  });
+  return changed;
+}
+function paintRut(){
+  var box=$('#rutList');box.textContent='';
+  rut.list.forEach(function(r){
+    var row=el('div','rutRow'),body=el('div','');
+    var sw=el('span','sw');sw.style.background=r.c?'var(--c'+r.c+')':'var(--faint)';
+    body.appendChild(sw);body.appendChild(el('span','rn',r.n||'Uten navn'));
+    var det=daysText(r.d)+' kl '+r.t+', '+lenText(r.l)+(r.c?', '+CATS[r.c].n:'')+(r.top?', også i Topp 3':'');
+    body.appendChild(el('div','rd',cap(det)));
+    var b=el('button','btn small','Endre');b.type='button';
+    b.addEventListener('click',function(){openRut(r);});
+    row.appendChild(body);row.appendChild(b);box.appendChild(row);
+  });
+  if(!rut.list.length)box.appendChild(el('p','meta','Ingen rutiner ennå.'));
+}
+var rutDlg=$('#rutDlg'),rutEdit=null,rutDays=[];
+(function(){
+  var dd=$('#rutDays');
+  WDS.forEach(function(n,i){
+    var b=el('button','btn small',n);b.type='button';b.setAttribute('aria-pressed','false');b.setAttribute('aria-label',cap(WD[i]));
+    b.addEventListener('click',function(){b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')==='true'?'false':'true');});
+    dd.appendChild(b);rutDays.push(b);
+  });
+  SLOTS.forEach(function(k){var o=el('option','',k);o.value=k;$('#rutTime').appendChild(o);});
+  for(var l=1;l<=8;l++){var o=el('option','',lenText(l));o.value=String(l);$('#rutLen').appendChild(o);}
+  ['Ingen','Jobb','Admin','Privat','Hvile'].forEach(function(n,i){var o=el('option','',n);o.value=String(i);$('#rutCat').appendChild(o);});
+})();
+function openRut(r){
+  rutEdit=r||null;
+  $('#rutTitle').textContent=r?'Endre rutine':'Ny rutine';
+  $('#rutName').value=r?r.n:'';
+  rutDays.forEach(function(b,i){b.setAttribute('aria-pressed',r&&r.d.indexOf(i)>=0?'true':'false');});
+  $('#rutTime').value=r?r.t:'14:00';
+  $('#rutLen').value=String(r?r.l:2);
+  $('#rutCat').value=String(r?r.c:0);
+  $('#rutTop').checked=!!(r&&r.top);
+  $('#rutDel').hidden=!r;
+  $('#rutErr').textContent=r?'Endringen gjelder dager du ikke har åpnet ennå.':'';
+  if(rutDlg.showModal)rutDlg.showModal();else rutDlg.setAttribute('open','');
+}
+function closeRut(){if(rutDlg.close)rutDlg.close();else rutDlg.removeAttribute('open');}
+$('#rutAdd').addEventListener('click',function(){openRut(null);});
+$('#rutCancel').addEventListener('click',closeRut);
+rutDlg.addEventListener('click',function(e){if(e.target===rutDlg)closeRut();});
+$('#rutSave').addEventListener('click',function(){
+  var n=$('#rutName').value.trim();
+  var d=[];rutDays.forEach(function(b,i){if(b.getAttribute('aria-pressed')==='true')d.push(i);});
+  if(!n){$('#rutErr').textContent='Gi rutinen et navn.';return;}
+  if(!d.length){$('#rutErr').textContent='Velg minst én dag.';return;}
+  var r={id:rutEdit?rutEdit.id:Date.now().toString(36),n:n,d:d,t:$('#rutTime').value,l:Number($('#rutLen').value),c:Number($('#rutCat').value),top:$('#rutTop').checked};
+  if(rutEdit){var i=rut.list.indexOf(rutEdit);if(i>=0)rut.list[i]=r;}else rut.list.push(r);
+  saveRut();paintRut();closeRut();
+  if(!rutEdit&&applyRoutines(cur)){touchMeta(cur);paintAll();}
+});
+$('#rutDel').addEventListener('click',function(){
+  var r=rutEdit;if(!r)return;
+  closeRut();
+  ask('Slette rutinen «'+r.n+'»?','Den legges ikke inn på nye dager lenger. Blokker den allerede har lagt inn, blir stående.','Slett rutinen',function(){
+    rut.list=rut.list.filter(function(x){return x!==r;});saveRut();paintRut();
+  });
+});
 
 /* more or less room. Never shrink a field so far that handwriting ends up outside it */
 function inkBottom(list){
@@ -1047,13 +1237,14 @@ async function setDate(k){
   await Promise.all(ids.map(async function(id){inks[id]=await kvGet('i:'+k+':'+id);}));
   var pin=await Promise.all([0,1,2].map(function(i){return kvGet('i:'+pk+':p'+i);}));
   if(my!==seq)return;
-  if(sel){sel=null;paintSelUI();}
+  sel=null;lasso=null;paintLayer();paintSelUI();
   cur=k;undoStack.length=0;drawing=false;
   ids.forEach(function(id){
     var v=inks[id];F[id].strokes=v?decodeStrokes(v.st):[];F[id].u=v?(Number(v.u)||0):0;
     redraw(F[id]);
   });
   prevInk=pin.map(function(v){return v?decodeStrokes(v.st):null;});
+  if(applyRoutines(k))touchMeta(k);
   $('#copybox').hidden=true;$('#copied').textContent='';
   paintAll();
 }
@@ -1135,7 +1326,7 @@ function kvAll(){
     }catch(e){res(out);}
   });
 }
-function validKey(k){return /^g:sky(:t[0-2])?$/.test(k)||/^m:\d{4}-\d{2}-\d{2}$/.test(k)||/^i:\d{4}-\d{2}-\d{2}:[a-z0-9]+$/.test(k);}
+function validKey(k){return /^g:sky(:t[0-2])?$/.test(k)||k==='g:rut'||/^m:\d{4}-\d{2}-\d{2}$/.test(k)||/^i:\d{4}-\d{2}-\d{2}:[a-z0-9]+$/.test(k);}
 function stamp(v){return v&&typeof v==='object'?(Number(v.u)||0):0;}
 function backupMsg(t){
   var m=$('#backupMsg');m.textContent=t;
@@ -1170,7 +1361,7 @@ $('#importFile').addEventListener('change',async function(){
     if(!have||stamp(inc)>stamp(have)){await kvSet(k,inc);added++;}else{kept++;}
   }
   metaC={};
-  await loadSky();
+  await loadSky();await loadRut();
   await setDate(cur||todayKey());
   backupMsg('Gjenopprettet. '+added+' oppdatert, '+kept+' var allerede nyest her.');
 });
@@ -1203,6 +1394,7 @@ async function deleteDay(k){
   try{localStorage.removeItem('tb:'+k);}catch(e){}
   metaC[k]=emptyMeta();
   if(k===cur){
+    sel=null;paintLayer();paintSelUI();
     undoStack.length=0;
     dayIds.forEach(function(id){F[id].strokes=[];F[id].u=0;redraw(F[id]);});
     paintAll();
@@ -1433,6 +1625,6 @@ if('serviceWorker' in navigator&&location.protocol!=='file:'){
 /* start */
 openIdb().then(function(i){
   idb=i;
-  return loadSky().then(function(){return setDate(todayKey());});
+  return loadSky().then(loadRut).then(function(){return setDate(todayKey());});
 });
 })();

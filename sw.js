@@ -1,5 +1,5 @@
 /* Cache first. Bump VERSION whenever a file changes, so the iPad picks up the new version and old caches are removed. */
-var VERSION='timeboxing-v11';
+var VERSION='timeboxing-v12';
 var FILES=[
   './',
   'index.html',
