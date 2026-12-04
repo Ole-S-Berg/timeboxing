@@ -614,7 +614,7 @@ var grid=$('#grid');
 SLOTS.forEach(function(k,i){
   if(i%2===0){
     var h=Number(k.slice(0,2));
-    var row=el('div','hour'+(h>=18?' eve':''));
+    var row=el('div','hour');
     row.id='row'+h;
     row.appendChild(el('span','hl',pad(h)));
     grid.appendChild(row);
@@ -681,8 +681,57 @@ var jTxt=el('textarea','ftxt');jTxt.setAttribute('aria-label','Dagbok for dagen'
 var jF=makeField('j',H_JOURNAL,jTxt);jF.box.classList.add('box');$('#journalMount').appendChild(jF.box);
 dumpTxt.addEventListener('input',function(){metaC[cur].dump=dumpTxt.value;touchMeta(cur);});
 jTxt.addEventListener('input',function(){metaC[cur].j=jTxt.value;touchMeta(cur);});
-$('#bMore').addEventListener('click',function(){var m=metaC[cur];m.x.b=Math.min(12,m.x.b+1);setH(dumpF,H_DUMP+STEP_DUMP*m.x.b);touchMeta(cur);});
-$('#jMore').addEventListener('click',function(){var m=metaC[cur];m.x.j=Math.min(12,m.x.j+1);setH(jF,H_JOURNAL+STEP_JOURNAL*m.x.j);touchMeta(cur);});
+/* more or less room. Never shrink a field so far that handwriting ends up outside it */
+function inkBottom(list){
+  var b=0;
+  list.forEach(function(s){for(var i=1;i<s.a.length;i+=2){var y=s.a[i]+s.w;if(y>b)b=y;}});
+  return b;
+}
+function paintRoom(){
+  var m=metaC[cur];
+  $('#bLess').disabled=m.x.b<=0;$('#bMore').disabled=m.x.b>=12;
+  $('#jLess').disabled=m.x.j<=0;$('#jMore').disabled=m.x.j>=12;
+}
+function bMsg(t){
+  var m=$('#bMsg');m.textContent=t;
+  clearTimeout(bMsg.t);bMsg.t=setTimeout(function(){if(m.textContent===t)m.textContent='';},6000);
+}
+function room(f,key,base,step,d,say){
+  var m=metaC[cur],n=m.x[key]+d;
+  if(n<0||n>12)return;
+  if(d<0&&inkBottom(f.strokes)>base+step*n-10){say('Det er skrift nederst i feltet. Visk den ut eller flytt den opp med lassoen først.');return;}
+  m.x[key]=n;setH(f,base+step*n);touchMeta(cur);paintRoom();
+}
+$('#bMore').addEventListener('click',function(){room(dumpF,'b',H_DUMP,STEP_DUMP,1,bMsg);});
+$('#bLess').addEventListener('click',function(){room(dumpF,'b',H_DUMP,STEP_DUMP,-1,bMsg);});
+$('#jMore').addEventListener('click',function(){room(jF,'j',H_JOURNAL,STEP_JOURNAL,1,dayMsg);});
+$('#jLess').addEventListener('click',function(){room(jF,'j',H_JOURNAL,STEP_JOURNAL,-1,dayMsg);});
+
+/* copy the brain dump to the next day: text and handwriting. If the next day already has something there, the copy goes underneath */
+$('#bNext').addEventListener('click',async function(){
+  var src=metaC[cur],nk=addDays(cur,1);
+  if(!src.dump.trim()&&!dumpF.strokes.length){bMsg('Brain dump er tom, det er ingenting å kopiere.');return;}
+  var dst=await loadMeta(nk);
+  var v=await kvGet('i:'+nk+':b');
+  var have=v?decodeStrokes(v.st):[];
+  var off=have.length?Math.ceil(inkBottom(have)+40):0;
+  var copy=decodeStrokes(encodeStrokes(dumpF.strokes));
+  copy.forEach(function(s){for(var i=1;i<s.a.length;i+=2)s.a[i]+=off;});
+  var all=have.concat(copy);
+  var need=inkBottom(all)+20;
+  while(dst.x.b<12&&H_DUMP+STEP_DUMP*dst.x.b<need)dst.x.b++;
+  if(src.dump.trim())dst.dump=dst.dump.trim()?dst.dump.replace(/\s+$/,'')+'\n'+src.dump:src.dump;
+  var now=Date.now();
+  if(copy.length){
+    await kvSet('i:'+nk+':b',{u:now,st:encodeStrokes(all)});
+    dst.ik.b=now;
+  }
+  dst.u=now;
+  await kvSet('m:'+nk,dst);
+  await setDate(nk);
+  try{$('#h-dump').scrollIntoView({block:'start'});}catch(e){}
+  bMsg('Kopiert fra '+dayName(addDays(nk,-1))+'. Slett det du ikke trenger.');
+});
 
 /* toolbar: one line. Icons for the tools, round colour dots, round size dots, the four categories, and the switch for handwriting to text. */
 var ICON={
@@ -834,7 +883,7 @@ function slotHas(k){
 }
 function derived(){
   var m=metaC[cur];
-  var first=-1,last=-1,filled=0,mins=[0,0,0,0,0],needEve=false;
+  var first=-1,last=-1,filled=0,mins=[0,0,0,0,0];
   SLOTS.forEach(function(k,i){
     var s=m.s[k];var has=slotHas(k);
     var prev=i>0?m.s[SLOTS[i-1]]:null;
@@ -842,8 +891,6 @@ function derived(){
     slotUI[k].f.box.classList.toggle('canDit',!has&&!(s&&s.c)&&prevUseful);
     if(has){filled++;if(first<0)first=i;last=i;}
     if(s&&s.c)mins[s.c]+=30;
-    if(has&&k>='18:00')needEve=true;
-    if(s&&s.c&&k>='18:00')needEve=true;
   });
   for(var i=1;i<=4;i++){
     chipEls[i-1].tx.textContent=CATS[i].n+(mins[i]?' '+fmtH(mins[i]):'');
@@ -861,10 +908,6 @@ function derived(){
   var used=0,done=0;
   m.pri.forEach(function(p,idx){if(p.t.trim()||pris[idx].f.strokes.length){used++;if(p.d)done++;}});
   $('#pmeta').textContent=used?(done+' av '+used+' ferdig'):'';
-  var on=needEve||eveOn;
-  document.body.classList.toggle('showEve',on);
-  $('#eveBtn').textContent=on?'Skjul kveld':'Vis kveld til 22';
-  $('#eveBtn').disabled=needEve;
 }
 function markNow(){
   SLOTS.forEach(function(k){slotUI[k].f.box.classList.remove('now');});
@@ -929,11 +972,10 @@ function paintAll(){
   if(jTxt.value!==m.j)jTxt.value=m.j;
   setH(dumpF,H_DUMP+STEP_DUMP*m.x.b);
   setH(jF,H_JOURNAL+STEP_JOURNAL*m.x.j);
+  paintRoom();
   SLOTS.forEach(paintSlot);
   derived();paintCarry();paintSwitch();markNow();
 }
-var eveOn=false;
-try{eveOn=localStorage.getItem('tb:eve')==='1';}catch(e){}
 
 async function setDate(k){
   var my=++seq;
@@ -963,11 +1005,6 @@ $('#switchDay').addEventListener('click',function(){
   var t=todayKey();
   setDate(cur===t?addDays(t,1):t);
   try{window.scrollTo(0,0);}catch(e){}
-});
-$('#eveBtn').addEventListener('click',function(){
-  eveOn=!eveOn;
-  try{localStorage.setItem('tb:eve',eveOn?'1':'0');}catch(e){}
-  derived();
 });
 $('#copy').addEventListener('click',async function(){
   var d=metaC[cur];

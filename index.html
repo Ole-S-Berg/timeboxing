@@ -48,7 +48,13 @@
       <section class="card" aria-labelledby="h-dump">
         <h2 id="h-dump">Brain dump</h2>
         <div id="dumpMount"></div>
-        <div class="actions"><button class="btn small" id="bMore" type="button">Mer plass</button></div>
+        <div class="actions">
+          <button class="btn small" id="bLess" type="button">Mindre plass</button>
+          <button class="btn small" id="bMore" type="button">Mer plass</button>
+          <span class="grow"></span>
+          <button class="btn small" id="bNext" type="button">Kopier til neste dag</button>
+        </div>
+        <p class="status" id="bMsg" role="status"></p>
       </section>
     </div>
 
@@ -60,7 +66,6 @@
       <div id="grid"></div>
       <div class="actions">
         <button class="btn small" id="copy" type="button">Kopier tekst</button>
-        <button class="btn small" id="eveBtn" type="button">Vis kveld til 22</button>
         <span class="status" id="copied" role="status"></span>
       </div>
       <textarea id="copybox" readonly hidden aria-label="Planen som tekst"></textarea>
@@ -71,6 +76,7 @@
     <h2 id="h-journal">Dagbok <span class="meta" id="jmeta"></span></h2>
     <div id="journalMount"></div>
     <div class="actions">
+      <button class="btn small" id="jLess" type="button">Mindre plass</button>
       <button class="btn small" id="jMore" type="button">Mer plass</button>
       <button class="btn small" id="switchDay" type="button"></button>
       <span class="grow"></span>

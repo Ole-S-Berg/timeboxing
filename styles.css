@@ -92,8 +92,6 @@ body.tool-text .ink{cursor:text}
 .sched-head{font:600 20px/1 var(--display);color:var(--muted);padding-bottom:4px}
 .sched-head span:nth-child(n+2){padding-left:10px}
 .hour{border-top:1px solid var(--line)}
-.hour.eve{display:none}
-.showEve .hour.eve{display:grid}
 .hl{font:600 20px/1 var(--display);padding-top:10px}
 .cell{--cc:var(--line);border-left:1px solid var(--line)}
 .cell.has{box-shadow:inset 3px 0 0 var(--cc);background:color-mix(in srgb,var(--cc) 12%,transparent)}
