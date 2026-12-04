@@ -209,7 +209,13 @@ try{var av=getComputedStyle(document.documentElement).getPropertyValue('--accent
 var lay=document.createElement('canvas');lay.className='selLayer';lay.setAttribute('aria-hidden','true');document.body.appendChild(lay);
 var layCtx=null;try{layCtx=lay.getContext('2d');}catch(e){}
 function isSel(s){return !!(sel&&sel.set.has(s));}
-function makeSel(items){sel=items.length?{items:items,set:new Set(items.map(function(it){return it.s;})),dx:0,dy:0,moving:false}:null;}
+function makeSel(items){sel=items.length?{items:items,set:new Set(items.map(function(it){return it.s;})),dx:0,dy:0,k:1,ox:0,oy:0,moving:false}:null;}
+/* where a screen point of the selection ends up: scaled by k around (ox,oy), then moved by (dx,dy) */
+function selX(x){return sel.ox+(x-sel.ox)*sel.k+sel.dx;}
+function selY(y){return sel.oy+(y-sel.oy)*sel.k+sel.dy;}
+function selReset(){sel.dx=sel.dy=0;sel.k=1;sel.ox=sel.oy=0;}
+var HANDLE_R=8;
+function handlePos(){var b=selBoxC();return {x:selX(b.x1),y:selY(b.y1)};}
 function selFields(){var out=[];if(sel)sel.items.forEach(function(it){if(out.indexOf(it.f)<0)out.push(it.f);});return out;}
 function fRect(f){return f.box.getBoundingClientRect();}
 function allFields(){return Object.keys(F).map(function(id){return F[id];}).filter(function(f){return fRect(f).width>=2;});}
@@ -223,7 +229,7 @@ function selBoxC(){
 }
 function paintLayer(){
   if(!layCtx)return;
-  var w=window.innerWidth,h=window.innerHeight,d=Math.min(window.devicePixelRatio||1,3);
+  var de=document.documentElement,w=de.clientWidth||window.innerWidth,h=de.clientHeight||window.innerHeight,d=Math.min(window.devicePixelRatio||1,3);
   var W=Math.round(w*d),H=Math.round(h*d);
   if(lay.width!==W||lay.height!==H){lay.width=W;lay.height=H;}
   var c=layCtx;
@@ -234,21 +240,27 @@ function paintLayer(){
     if(sel.moving){
       sel.items.forEach(function(it){
         var r=fRect(it.f),k=r.width/UW;
-        c.save();c.translate(r.left+sel.dx,r.top+sel.dy);c.scale(k,k);
-        c.globalAlpha=.35;c.strokeStyle=ACCENT;c.fillStyle=ACCENT;c.lineCap='round';c.lineJoin='round';c.lineWidth=it.s.w+7/k;strokePath(c,it.s.a);
+        c.save();
+        c.translate(sel.ox+sel.dx,sel.oy+sel.dy);c.scale(sel.k,sel.k);c.translate(-sel.ox,-sel.oy);
+        c.translate(r.left,r.top);c.scale(k,k);
+        c.globalAlpha=.35;c.strokeStyle=ACCENT;c.fillStyle=ACCENT;c.lineCap='round';c.lineJoin='round';c.lineWidth=it.s.w+7/(k*sel.k);strokePath(c,it.s.a);
         c.globalAlpha=1;paintStrokes(c,[it.s]);
         c.restore();
       });
     }
-    var b=selBoxC();
+    var b=selBoxC(),x0=selX(b.x0),y0=selY(b.y0),x1=selX(b.x1),y1=selY(b.y1);
     c.save();c.setLineDash([6,5]);c.lineWidth=1;c.strokeStyle=ACCENT;
-    c.strokeRect(b.x0+sel.dx,b.y0+sel.dy,b.x1-b.x0,b.y1-b.y0);c.restore();
+    c.strokeRect(x0,y0,x1-x0,y1-y0);c.restore();
+    /* corner handle: drag it with the pen to make the selection bigger or smaller */
+    c.save();c.fillStyle=ACCENT;c.strokeStyle=v0bg();c.lineWidth=2;
+    c.beginPath();c.arc(x1,y1,HANDLE_R,0,Math.PI*2);c.fill();c.stroke();c.restore();
   }
   if(lasso&&lasso.length>=4){
     c.save();c.setLineDash([5,5]);c.lineWidth=1.5;c.strokeStyle=ACCENT;
     c.beginPath();c.moveTo(lasso[0],lasso[1]);for(var i=2;i<lasso.length;i+=2)c.lineTo(lasso[i],lasso[i+1]);c.closePath();c.stroke();c.restore();
   }
 }
+function v0bg(){return getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()||'#0f1722';}
 var layRaf=0;
 function liveLayer(){if(layRaf)return;layRaf=requestAnimationFrame(function(){layRaf=0;paintLayer();});}
 window.addEventListener('scroll',function(){if(sel||lasso)liveLayer();},{passive:true});
@@ -300,11 +312,11 @@ function snapUndo(f){undoStack.push({t:'snap',f:f.id,strokes:f.strokes.slice()})
 function snapMulti(fs){undoStack.push({t:'multi',snaps:fs.map(function(f){return {f:f.id,strokes:f.strokes.slice()};})});}
 function commitMany(fs){fs.forEach(function(f){redraw(f);commitInk(f);});derived();paintLayer();paintSelUI();}
 /* drop the dragged selection: every stroke lands in the field under its middle. If any would land outside all fields, nothing moves */
-function moveSel(dx,dy){
+function applySel(){
   var fields=allFields(),plan=[],miss=false;
   sel.items.forEach(function(it){
-    var r=fRect(it.f),k=r.width/UW,a=it.s.a,pts=[],cx=0,cy=0;
-    for(var i=0;i<a.length;i+=2){var x=r.left+a[i]*k+dx,y=r.top+a[i+1]*k+dy;pts.push(x,y);cx+=x;cy+=y;}
+    var r=fRect(it.f),k=r.width/UW*sel.k,a=it.s.a,pts=[],cx=0,cy=0;
+    for(var i=0;i<a.length;i+=2){var x=selX(r.left+a[i]*r.width/UW),y=selY(r.top+a[i+1]*r.width/UW);pts.push(x,y);cx+=x;cy+=y;}
     cx/=a.length/2;cy/=a.length/2;
     var tgt=null;
     for(var j=0;j<fields.length;j++){var R=fRect(fields[j]);if(cx>=R.left&&cx<=R.right&&cy>=R.top&&cy<=R.bottom){tgt=fields[j];break;}}
@@ -312,7 +324,7 @@ function moveSel(dx,dy){
     plan.push({it:it,tgt:tgt,pts:pts,k:k});
   });
   if(miss){
-    sel.dx=sel.dy=0;sel.moving=false;
+    selReset();sel.moving=false;
     selFields().forEach(function(f){redraw(f);});paintLayer();
     selMsg('Slipp innenfor et felt.');return;
   }
@@ -344,6 +356,41 @@ function moveSel(dx,dy){
   makeSel(items);
   commitMany(touched);
 }
+/* two fingers while something is selected with the lasso: pinch to resize it (and move it with the fingers) instead of zooming the page */
+var pz=null;
+function pinchOn(){return tool.k==='lasso'&&!!sel&&!drawing;}
+function tdist(a,b){return Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);}
+document.addEventListener('touchstart',function(e){
+  if(!pinchOn()||e.touches.length!==2)return;
+  var t0=e.touches[0],t1=e.touches[1];
+  if(t0.touchType==='stylus'||t1.touchType==='stylus')return;
+  if(e.cancelable)e.preventDefault();
+  var b=selBoxC();
+  selReset();sel.ox=(b.x0+b.x1)/2;sel.oy=(b.y0+b.y1)/2;sel.moving=true;
+  pz={d0:Math.max(10,tdist(t0,t1)),cx:(t0.clientX+t1.clientX)/2,cy:(t0.clientY+t1.clientY)/2};
+  Object.keys(F).forEach(function(id){F[id].cv.style.pointerEvents='';if(document.activeElement!==F[id].txt)lockText(F[id].txt,!prefs.tt);});
+  selFields().forEach(function(g){redraw(g);});paintLayer();
+},{capture:true,passive:false});
+document.addEventListener('touchmove',function(e){
+  if(!pz)return;
+  if(e.cancelable)e.preventDefault();
+  if(e.touches.length<2||!sel)return;
+  var t0=e.touches[0],t1=e.touches[1];
+  sel.k=Math.max(.2,Math.min(5,tdist(t0,t1)/pz.d0));
+  sel.dx=(t0.clientX+t1.clientX)/2-pz.cx;sel.dy=(t0.clientY+t1.clientY)/2-pz.cy;
+  liveLayer();
+},{capture:true,passive:false});
+function pinchEnd(e){
+  if(!pz||e.touches.length>=2)return;
+  pz=null;
+  if(sel&&(Math.abs(sel.k-1)>.01||Math.abs(sel.dx)+Math.abs(sel.dy)>1))applySel();
+  else if(sel){selReset();sel.moving=false;selFields().forEach(function(g){redraw(g);});paintLayer();}
+}
+document.addEventListener('touchend',pinchEnd,true);
+document.addEventListener('touchcancel',pinchEnd,true);
+/* Safari zooms the page on its own gesture events; hold that back while resizing a selection */
+['gesturestart','gesturechange'].forEach(function(n){document.addEventListener(n,function(e){if(pz||pinchOn())e.preventDefault();},{passive:false});});
+
 function recolourSel(c){
   var fs=selFields();snapMulti(fs);
   var items=[];
@@ -542,9 +589,16 @@ function attachInk(f){
       /* inside the frame of the current selection: drag it. Anywhere else: draw a new loop. */
       var cx=e.clientX,cy=e.clientY;
       if(sel){
-        var b=selBoxC();
+        var b=selBoxC(),hp=handlePos();
+        if(Math.hypot(cx-hp.x,cy-hp.y)<=HANDLE_R+12){
+          /* resize from the corner, the opposite corner stays put */
+          selReset();sel.ox=b.x0;sel.oy=b.y0;
+          mv={rz:true,d0:Math.max(20,Math.hypot(cx-b.x0,cy-b.y0))};sel.moving=true;
+          selFields().forEach(function(g){redraw(g);});paintLayer();
+          return;
+        }
         if(cx>=b.x0-10&&cx<=b.x1+10&&cy>=b.y0-10&&cy<=b.y1+10){
-          mv={x:cx,y:cy};sel.moving=true;sel.dx=sel.dy=0;
+          selReset();mv={x:cx,y:cy};sel.moving=true;
           selFields().forEach(function(g){redraw(g);});paintLayer();
           return;
         }
@@ -565,7 +619,7 @@ function attachInk(f){
   });
   cv.addEventListener('pointermove',function(e){
     if(drawing&&mv){
-      if(sel){sel.dx=e.clientX-mv.x;sel.dy=e.clientY-mv.y;liveLayer();}
+      if(sel)dragTo(e);
       return;
     }
     if(drawing&&lz){
@@ -587,14 +641,21 @@ function attachInk(f){
       if(st.m)liveMark(f,st);else liveSeg(f,a);
     }
   });
+  function dragTo(e){
+    if(mv.rz){sel.k=Math.max(.2,Math.min(5,Math.hypot(e.clientX-sel.ox,e.clientY-sel.oy)/mv.d0));}
+    else{sel.dx=e.clientX-mv.x;sel.dy=e.clientY-mv.y;}
+    paintLayer();
+  }
   function finish(e){
     if(e.pointerType==='touch')return;
     if(!drawing)return;
     drawing=false;
     if(mv){
+      /* use where the pen actually lifted, not the last frame drawn, so it lands exactly where you see it */
+      if(sel&&e.type==='pointerup')dragTo(e);
       mv=null;
-      if(sel&&Math.abs(sel.dx)+Math.abs(sel.dy)>1)moveSel(sel.dx,sel.dy);
-      else if(sel){sel.dx=sel.dy=0;sel.moving=false;selFields().forEach(function(g){redraw(g);});paintLayer();}
+      if(sel&&(Math.abs(sel.dx)+Math.abs(sel.dy)>1||Math.abs(sel.k-1)>.01))applySel();
+      else if(sel){selReset();sel.moving=false;selFields().forEach(function(g){redraw(g);});paintLayer();}
       return;
     }
     if(lz){
