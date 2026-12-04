@@ -1,5 +1,5 @@
 /* Cache first. Bump VERSION whenever a file changes (and APP_VERSION in app.js to the same number), so the iPad picks up the new version and old caches are removed. */
-var VERSION='timeboxing-v15';
+var VERSION='timeboxing-v16';
 var FILES=[
   './',
   'index.html',

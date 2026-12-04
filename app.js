@@ -46,26 +46,42 @@ function openIdb(){
     }catch(e){res(null);}
   });
 }
+var reopening=null;
+function reopenIdb(){
+  if(!reopening)reopening=openIdb().then(function(i){reopening=null;if(i)idb=i;return i;});
+  return reopening;
+}
 function kvGet(key){
   return new Promise(function(res){
     if(!idb){var v=null;try{v=JSON.parse(localStorage.getItem('tbk:'+key));}catch(e){}res(v);return;}
-    try{
-      var q=idb.transaction('kv','readonly').objectStore('kv').get(key);
-      q.onsuccess=function(){res(q.result===undefined?null:q.result);};
-      q.onerror=function(){res(null);};
-    }catch(e){res(null);}
+    function go(db,retry){
+      try{
+        var q=db.transaction('kv','readonly').objectStore('kv').get(key);
+        q.onsuccess=function(){res(q.result===undefined?null:q.result);};
+        q.onerror=function(){res(null);};
+      }catch(e){
+        if(retry)reopenIdb().then(function(i){if(i)go(i,false);else res(null);});else res(null);
+      }
+    }
+    go(idb,true);
   });
 }
 function kvSet(key,val){
   return new Promise(function(res){
     if(!idb){try{localStorage.setItem('tbk:'+key,JSON.stringify(val));}catch(e){}res();return;}
-    try{
-      var tx=idb.transaction('kv','readwrite');
-      tx.objectStore('kv').put(val,key);
-      tx.oncomplete=function(){res();};
-      tx.onerror=function(){res();};
-      tx.onabort=function(){res();};
-    }catch(e){res();}
+    function again(retry){
+      if(retry)reopenIdb().then(function(i){if(i)go(i,false);else res();});else res();
+    }
+    function go(db,retry){
+      try{
+        var tx=db.transaction('kv','readwrite');
+        tx.objectStore('kv').put(val,key);
+        tx.oncomplete=function(){res();};
+        tx.onerror=function(){res();};
+        tx.onabort=function(){again(retry);};
+      }catch(e){again(retry);}
+    }
+    go(idb,true);
   });
 }
 
@@ -229,13 +245,15 @@ function selBoxC(){
 }
 function paintLayer(){
   if(!layCtx)return;
-  var de=document.documentElement,w=de.clientWidth||window.innerWidth,h=de.clientHeight||window.innerHeight,d=Math.min(window.devicePixelRatio||1,3);
-  var W=Math.round(w*d),H=Math.round(h*d);
+  /* map screen points onto the layer by its own position and size, so the loop is drawn exactly under the pen
+     even when Safari's toolbars or zoom make the layer a different size than the visible window */
+  var lr=lay.getBoundingClientRect(),d=Math.min(window.devicePixelRatio||1,3);
+  var W=Math.max(1,Math.round(lr.width*d)),H=Math.max(1,Math.round(lr.height*d));
   if(lay.width!==W||lay.height!==H){lay.width=W;lay.height=H;}
   var c=layCtx;
   c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,W,H);
   if(!sel&&!lasso)return;
-  c.setTransform(d,0,0,d,0,0);
+  c.setTransform(W/lr.width,0,0,H/lr.height,-lr.left*W/lr.width,-lr.top*H/lr.height);
   if(sel){
     if(sel.moving){
       sel.items.forEach(function(it){
@@ -332,21 +350,31 @@ function applySel(){
   plan.forEach(function(p){if(touched.indexOf(p.tgt)<0)touched.push(p.tgt);});
   /* the category colour of a half hour follows the ink: remember the colours so Angre can put them back */
   var md=metaC[cur],before={};
-  touched.forEach(function(g){if(g.slot){var sv=md.s[g.slot];before[g.slot]=sv?{t:sv.t,c:sv.c}:null;}});
+  touched.forEach(function(g){if(g.slot){var sv=md.s[g.slot];before[g.slot]=sv?(sv.c||0):0;}});
   snapMulti(touched);undoStack[undoStack.length-1].cats=before;
-  var items=[];
+  var items=[],made=[];
   plan.forEach(function(p){
     var src=p.it.f,i=src.strokes.indexOf(p.it.s);if(i>=0)src.strokes.splice(i,1);
     var R=fRect(p.tgt),K=R.width/UW,a=[];
     for(var j=0;j<p.pts.length;j+=2)a.push((p.pts[j]-R.left)/K,(p.pts[j+1]-R.top)/K);
     var o={c:p.it.s.c,w:p.it.s.w*p.k/K,a:a};if(p.it.s.m)o.m=1;
-    p.tgt.strokes.push(o);items.push({f:p.tgt,s:o});
+    made.push({f:p.tgt,s:o});
   });
+  var byF=new Map();
+  made.forEach(function(m){if(!byF.has(m.f))byF.set(m.f,[]);byF.get(m.f).push(m.s);});
+  byF.forEach(function(list,g){
+    var y0=1e9,y1=-1e9;
+    list.forEach(function(o){for(var j=1;j<o.a.length;j+=2){y0=Math.min(y0,o.a[j]-o.w/2);y1=Math.max(y1,o.a[j]+o.w/2);}});
+    var sh=0;
+    if(y1-y0>g.H)sh=-y0;else if(y0<0)sh=-y0;else if(y1>g.H)sh=g.H-y1;
+    if(sh)list.forEach(function(o){for(var j=1;j<o.a.length;j+=2)o.a[j]+=sh;});
+  });
+  made.forEach(function(m){m.f.strokes.push(m.s);items.push(m);});
   /* a half hour left without ink or text loses its colour; a half hour that gets ink from a coloured one takes that colour */
   var catMoves=[];
   plan.forEach(function(p){
     var a=p.it.f.slot,b=p.tgt.slot;
-    if(a&&b&&a!==b){var c=(before[a]&&before[a].c)||0;if(c)catMoves.push([b,c]);}
+    if(a&&b&&a!==b){var c=before[a]||0;if(c)catMoves.push([b,c]);}
   });
   touched.forEach(function(g){
     if(!g.slot||g.strokes.length)return;
@@ -364,8 +392,9 @@ document.addEventListener('touchstart',function(e){
   if(!pinchOn()||e.touches.length!==2)return;
   var t0=e.touches[0],t1=e.touches[1];
   if(t0.touchType==='stylus'||t1.touchType==='stylus')return;
+  var b=selBoxC(),mx=(t0.clientX+t1.clientX)/2,my=(t0.clientY+t1.clientY)/2,M=60;
+  if(mx<b.x0-M||mx>b.x1+M||my<b.y0-M||my>b.y1+M)return;
   if(e.cancelable)e.preventDefault();
-  var b=selBoxC();
   selReset();sel.ox=(b.x0+b.x1)/2;sel.oy=(b.y0+b.y1)/2;sel.moving=true;
   pz={d0:Math.max(10,tdist(t0,t1)),cx:(t0.clientX+t1.clientX)/2,cy:(t0.clientY+t1.clientY)/2};
   Object.keys(F).forEach(function(id){F[id].cv.style.pointerEvents='';if(document.activeElement!==F[id].txt)lockText(F[id].txt,!prefs.tt);});
@@ -388,8 +417,20 @@ function pinchEnd(e){
 }
 document.addEventListener('touchend',pinchEnd,true);
 document.addEventListener('touchcancel',pinchEnd,true);
+var swallowClick=0;
+document.addEventListener('pointerdown',function(e){
+  if(tool.k!=='lasso'||!sel||e.pointerType==='touch')return;
+  var t=e.target;
+  if(t&&t.classList&&t.classList.contains('ink'))return;
+  if(t&&t.closest&&t.closest('#tools,dialog,header'))return;
+  var b=selBoxC();
+  if(e.clientX<b.x0-24||e.clientX>b.x1+24||e.clientY<b.y0-24||e.clientY>b.y1+24)return;
+  e.preventDefault();e.stopPropagation();swallowClick=Date.now();
+  sel.items[0].f.cv.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerId:e.pointerId,pointerType:e.pointerType,clientX:e.clientX,clientY:e.clientY,pressure:e.pressure,isPrimary:e.isPrimary,button:e.button}));
+},true);
+document.addEventListener('click',function(e){if(swallowClick&&Date.now()-swallowClick<1500){swallowClick=0;e.preventDefault();e.stopPropagation();}},true);
 /* Safari zooms the page on its own gesture events; hold that back while resizing a selection */
-['gesturestart','gesturechange'].forEach(function(n){document.addEventListener(n,function(e){if(pz||pinchOn())e.preventDefault();},{passive:false});});
+['gesturestart','gesturechange'].forEach(function(n){document.addEventListener(n,function(e){if(pz)e.preventDefault();},{passive:false});});
 
 function recolourSel(c){
   var fs=selFields();snapMulti(fs);
@@ -577,6 +618,8 @@ function attachInk(f){
   cv.addEventListener('pointerdown',function(e){
     lastType=e.pointerType;moved=false;
     if(e.pointerType==='touch')return;
+    if(mv&&mv.as)cancelAnimationFrame(mv.as);
+    st=null;erased=null;mv=null;lz=null;
     if(e.pointerType==='mouse'&&e.button!==0)return;
     e.preventDefault();
     /* the pen takes over: close any field a finger opened, so nothing is typed or converted while drawing */
@@ -598,7 +641,7 @@ function attachInk(f){
           return;
         }
         if(cx>=b.x0-10&&cx<=b.x1+10&&cy>=b.y0-10&&cy<=b.y1+10){
-          selReset();mv={x:cx,y:cy};sel.moving=true;
+          selReset();mv={x:cx,y:cy,sx:window.scrollX,sy:window.scrollY,lx:cx,ly:cy,as:0};sel.moving=true;
           selFields().forEach(function(g){redraw(g);});paintLayer();
           return;
         }
@@ -641,10 +684,30 @@ function attachInk(f){
       if(st.m)liveMark(f,st);else liveSeg(f,a);
     }
   });
+  /* the selection follows the pen, also when the page scrolls under it */
   function dragTo(e){
-    if(mv.rz){sel.k=Math.max(.2,Math.min(5,Math.hypot(e.clientX-sel.ox,e.clientY-sel.oy)/mv.d0));}
-    else{sel.dx=e.clientX-mv.x;sel.dy=e.clientY-mv.y;}
+    if(mv.rz){sel.k=Math.max(.2,Math.min(5,Math.hypot(e.clientX-sel.ox,e.clientY-sel.oy)/mv.d0));paintLayer();return;}
+    mv.lx=e.clientX;mv.ly=e.clientY;
+    follow();
+    if(!mv.as)autoScroll();
+  }
+  function follow(){
+    sel.dx=mv.lx-mv.x+(window.scrollX-mv.sx);
+    sel.dy=mv.ly-mv.y+(window.scrollY-mv.sy);
     paintLayer();
+  }
+  /* hold the pen near the top or bottom edge while dragging, and the page scrolls, so ink can be moved to a field further away */
+  function autoScroll(){
+    mv&&(mv.as=0);
+    if(!mv||mv.rz||!drawing||!sel)return;
+    var vv=window.visualViewport,top=Math.max($('#tools').getBoundingClientRect().bottom,vv?vv.offsetTop:0),bot=vv?vv.offsetTop+vv.height:window.innerHeight;
+    var y=mv.ly,v=0,E=70;
+    if(y<top+E)v=-Math.ceil((top+E-y)/3);else if(y>bot-E)v=Math.ceil((y-(bot-E))/3);
+    if(!v)return;
+    var before=window.scrollY;window.scrollBy(0,v);
+    if(window.scrollY===before)return;
+    follow();
+    mv.as=requestAnimationFrame(autoScroll);
   }
   function finish(e){
     if(e.pointerType==='touch')return;
@@ -652,7 +715,8 @@ function attachInk(f){
     drawing=false;
     if(mv){
       /* use where the pen actually lifted, not the last frame drawn, so it lands exactly where you see it */
-      if(sel&&e.type==='pointerup')dragTo(e);
+      if(mv.as){cancelAnimationFrame(mv.as);mv.as=0;}
+      if(sel&&e.type==='pointerup'){if(mv.rz)dragTo(e);else{mv.lx=e.clientX;mv.ly=e.clientY;follow();}}
       mv=null;
       if(sel&&(Math.abs(sel.dx)+Math.abs(sel.dy)>1||Math.abs(sel.k-1)>.01))applySel();
       else if(sel){selReset();sel.moving=false;selFields().forEach(function(g){redraw(g);});paintLayer();}
@@ -739,7 +803,11 @@ function undo(){
     a.snaps.forEach(function(sn){var g=F[sn.f];if(!g)return;g.strokes=sn.strokes.slice();fs.push(g);});
     if(a.cats){
       var mc=metaC[cur];
-      Object.keys(a.cats).forEach(function(k){var v=a.cats[k];if(v)mc.s[k]={t:v.t,c:v.c};else delete mc.s[k];paintSlot(k);});
+      Object.keys(a.cats).forEach(function(k){
+        var c=a.cats[k]||0,t=mc.s[k]?mc.s[k].t:'';
+        if(t||c)mc.s[k]={t:t,c:c};else delete mc.s[k];
+        paintSlot(k);
+      });
       touchMeta(cur);
     }
     commitMany(fs);return;
@@ -1041,6 +1109,10 @@ $('#jLess').addEventListener('click',function(){room(jF,'j',H_JOURNAL,STEP_JOURN
 
 /* copy the brain dump to the next day: text and handwriting. If the next day already has something there, the copy goes underneath */
 $('#bNext').addEventListener('click',async function(){
+  var btn=this;if(btn.disabled)return;btn.disabled=true;
+  try{await copyDumpNext();}finally{btn.disabled=false;}
+});
+async function copyDumpNext(){
   var src=metaC[cur],nk=addDays(cur,1);
   if(!src.dump.trim()&&!dumpF.strokes.length){bMsg('Brain dump er tom, det er ingenting å kopiere.');return;}
   var dst=await loadMeta(nk);
@@ -1063,7 +1135,7 @@ $('#bNext').addEventListener('click',async function(){
   await setDate(nk);
   try{$('#h-dump').scrollIntoView({block:'start'});}catch(e){}
   bMsg('Kopiert fra '+dayName(addDays(nk,-1))+'. Slett det du ikke trenger.');
-});
+}
 
 /* toolbar: one line. Icons for the tools, round colour dots, round size dots, the four categories, and the switch for handwriting to text. */
 var ICON={
@@ -1317,8 +1389,8 @@ async function setDate(k){
   await Promise.all(ids.map(async function(id){inks[id]=await kvGet('i:'+k+':'+id);}));
   var pin=await Promise.all([0,1,2].map(function(i){return kvGet('i:'+pk+':p'+i);}));
   if(my!==seq)return;
-  sel=null;lasso=null;paintLayer();paintSelUI();
-  cur=k;undoStack.length=0;drawing=false;
+  clearSel();lasso=null;paintLayer();
+  cur=k;dayOpened=todayKey();undoStack.length=0;drawing=false;
   ids.forEach(function(id){
     var v=inks[id];F[id].strokes=v?decodeStrokes(v.st):[];F[id].u=v?(Number(v.u)||0):0;
     redraw(F[id]);
@@ -1360,10 +1432,14 @@ $('#copy').addEventListener('click',async function(){
   }
   setTimeout(function(){if(msg.textContent==='Kopiert')msg.textContent='';},2500);
 });
+var dayOpened='';
+function rollDay(){
+  if(dayOpened&&dayOpened!==todayKey()&&cur===dayOpened&&!drawing)setDate(todayKey());
+}
 document.addEventListener('visibilitychange',function(){
-  if(!document.hidden){markNow();paintSkyAll();}
+  if(!document.hidden){rollDay();markNow();paintSkyAll();}
 });
-setInterval(markNow,60000);
+setInterval(function(){rollDay();markNow();},60000);
 
 /* hand a file to the person: the share sheet on iPad (Arkiver i Filer, AirDrop, e-post), a download elsewhere */
 async function giveFile(blob,name){
@@ -1474,7 +1550,7 @@ async function deleteDay(k){
   try{localStorage.removeItem('tb:'+k);}catch(e){}
   metaC[k]=emptyMeta();
   if(k===cur){
-    sel=null;paintLayer();paintSelUI();
+    clearSel();
     undoStack.length=0;
     dayIds.forEach(function(id){F[id].strokes=[];F[id].u=0;redraw(F[id]);});
     paintAll();
@@ -1695,10 +1771,14 @@ applyLayout();
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();}catch(e){}
 if('serviceWorker' in navigator&&location.protocol!=='file:'){
   var hadSw=!!navigator.serviceWorker.controller,reloaded=false;
+  var wantReload=false;
+  function busy(){var ae=document.activeElement;return drawing||!!sel||!!(ae&&ae.classList&&ae.classList.contains('ftxt'))||!!document.querySelector('dialog[open]');}
   navigator.serviceWorker.addEventListener('controllerchange',function(){
-    if(!hadSw||reloaded||drawing)return;
+    if(!hadSw||reloaded)return;
+    if(busy()){wantReload=true;return;}
     reloaded=true;location.reload();
   });
+  document.addEventListener('visibilitychange',function(){if(document.hidden&&wantReload&&!reloaded){reloaded=true;location.reload();}});
   var swReg=null;
   window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').then(function(r){swReg=r;}).catch(function(){});});
   /* a home screen app is often resumed, not restarted: look for a new version each time it comes back to the front */
@@ -1706,12 +1786,23 @@ if('serviceWorker' in navigator&&location.protocol!=='file:'){
 }
 
 /* version shown at the bottom of the page, so it is easy to see which one the iPad runs */
-var APP_VERSION=15;
+var APP_VERSION=16;
 $('#appVer').textContent='Versjon '+APP_VERSION;
 
 /* start */
+async function migrateOld(){
+  if(!idb)return;
+  var ks=[];
+  try{for(var i=0;i<localStorage.length;i++){var lk=localStorage.key(i);if(/^tb:\d{4}-\d{2}-\d{2}$/.test(lk))ks.push(lk);}}catch(e){}
+  for(var j=0;j<ks.length;j++){
+    var k=ks[j].slice(3);
+    if(await kvGet('m:'+k))continue;
+    var v=null;try{v=JSON.parse(localStorage.getItem(ks[j]));}catch(e){}
+    if(v)await kvSet('m:'+k,norm(v));
+  }
+}
 openIdb().then(function(i){
   idb=i;
-  return loadSky().then(loadRut).then(function(){return setDate(todayKey());});
+  return migrateOld().then(loadSky).then(loadRut).then(function(){return setDate(todayKey());});
 });
 })();
